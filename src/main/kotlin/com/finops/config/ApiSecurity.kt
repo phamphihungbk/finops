@@ -47,7 +47,7 @@ internal class ApiSecurity(private val json: ObjectMapper) {
         it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
           .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
           .requestMatchers(HttpMethod.POST, "/api/v1/accounts").hasAuthority("SCOPE_accounts:customer")
-          .requestMatchers(HttpMethod.GET, "/api/v1/accounts", "/api/v1/accounts/*")
+          .requestMatchers(HttpMethod.GET, "/api/v1/accounts", "/api/v1/accounts/*", "/api/v1/accounts/*/balance")
           .hasAuthority("SCOPE_accounts:customer")
           .requestMatchers(
             HttpMethod.POST,

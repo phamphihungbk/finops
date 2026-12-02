@@ -97,13 +97,8 @@ internal class AccountController(private val accounts: AccountService) {
         throw AccountRequestException(HttpStatus.CONFLICT, "invalid-account-transition")
     }
 
-  private fun Jwt.customerId(): CustomerId {
-    val id = subject?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-    if (id == null || !id.toString().equals(subject, ignoreCase = true)) {
-      throw AccessDeniedException("A customer identity is required")
-    }
-    return CustomerId(id)
-  }
+  private fun Jwt.customerId(): CustomerId =
+    CustomerId.fromSubject(subject) ?: throw AccessDeniedException("A customer identity is required")
 
   private fun Account.toResponse() = AccountResponse(
     id.value,

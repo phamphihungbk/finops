@@ -104,20 +104,25 @@ internal class LedgerDatabaseIntegrationTest @Autowired constructor(
   }
 
   @Test
-  fun `database seals a valid multi line journal with totals wider than a Long`() {
+  fun `balanced wide journal rolls back when its projected balance exceeds Money bounds`() {
     val fixture = fundedJournal()
     val cash = fixture.postings.first().ledgerAccountId.value
     val liability = fixture.postings.last().ledgerAccountId.value
     val entry = UUID.randomUUID()
-    transactions.executeWithoutResult {
-      stage(entry)
-      insertLine(entry, 1, cash, "DEBIT", Long.MAX_VALUE)
-      insertLine(entry, 2, cash, "DEBIT", Long.MAX_VALUE)
-      insertLine(entry, 3, liability, "CREDIT", Long.MAX_VALUE)
-      insertLine(entry, 4, liability, "CREDIT", Long.MAX_VALUE)
-      seal(entry)
-    }
-    assertThat(ledger.findJournal(JournalEntryId(entry))?.postings).hasSize(4)
+    val before = jdbc.queryForList("select * from finops.ledger_account_balance order by ledger_account_id")
+    assertThatThrownBy {
+      transactions.executeWithoutResult {
+        stage(entry)
+        insertLine(entry, 1, cash, "DEBIT", Long.MAX_VALUE)
+        insertLine(entry, 2, cash, "DEBIT", Long.MAX_VALUE)
+        insertLine(entry, 3, liability, "CREDIT", Long.MAX_VALUE)
+        insertLine(entry, 4, liability, "CREDIT", Long.MAX_VALUE)
+        seal(entry)
+      }
+    }.hasStackTraceContaining("Booked balance exceeds the Money range")
+    assertThat(ledger.findJournal(JournalEntryId(entry))).isNull()
+    assertThat(jdbc.queryForList("select * from finops.ledger_account_balance order by ledger_account_id"))
+      .isEqualTo(before)
   }
 
   @Test
@@ -148,19 +153,18 @@ internal class LedgerDatabaseIntegrationTest @Autowired constructor(
     val role = "finops_ledger_test_runtime"
     jdbc.execute("create role $role nologin")
     try {
-      val grants = Files.readString(Path.of("scripts/grant-ledger-runtime.sql"))
-        .lineSequence()
-        .filterNot { it.startsWith("\\") }
-        .joinToString("\n")
-        .replace(":\"runtime_role\"", role)
-      jdbc.execute(grants)
+      jdbc.execute(runtimeGrants(role))
       val posted = transactions.execute {
         jdbc.execute("set local role $role")
-        ledger.fund(owner, Money.of("1", Currency.EUR), UUID.randomUUID())
+        val result = ledger.fund(owner, Money.of("1", Currency.EUR), UUID.randomUUID())
+        assertThat(jdbc.queryForList("select booked_minor from finops.ledger_account_balance")).isNotEmpty()
+        result
       } as FundingResult.Posted
       assertThat(ledger.findJournal(posted.journalId)?.postings).hasSize(2)
       for (sql in listOf(
         "update finops.ledger_posting set amount_minor = 1",
+        "update finops.ledger_account_balance set booked_minor = 1",
+        "delete from finops.ledger_account_balance",
         "delete from finops.journal_entry",
         "truncate finops.ledger_posting",
         "alter table finops.journal_entry disable trigger journal_guard",
@@ -202,6 +206,49 @@ internal class LedgerDatabaseIntegrationTest @Autowired constructor(
     }
     assertThat(ledger.findJournal(JournalEntryId(entry))?.postings).hasSize(2)
   }
+
+  @Test
+  fun `projection groups zero net lines and protects customer balances from overdraft`() {
+    val fixture = fundedJournal()
+    val cash = fixture.postings.first().ledgerAccountId.value
+    val liability = fixture.postings.last().ledgerAccountId.value
+    val snapshot = "select * from finops.ledger_account_balance order by ledger_account_id"
+    val before = jdbc.queryForList(snapshot)
+    transactions.executeWithoutResult { tx ->
+      // Isolated fixture for future debit paths. Roll back the trigger change and fixture together.
+      jdbc.execute("alter table finops.journal_entry disable trigger journal_guard")
+      val entry = UUID.randomUUID()
+      stage(entry)
+      insertLine(entry, 1, liability, "DEBIT", 1)
+      insertLine(entry, 2, liability, "CREDIT", 1)
+      seal(entry)
+      assertThat(jdbc.queryForList(snapshot)).isEqualTo(before)
+      tx.setRollbackOnly()
+    }
+    assertThatThrownBy {
+      transactions.executeWithoutResult {
+        jdbc.execute("alter table finops.journal_entry disable trigger journal_guard")
+        val entry = UUID.randomUUID()
+        stage(entry)
+        insertLine(entry, 1, liability, "DEBIT", 101)
+        insertLine(entry, 2, cash, "CREDIT", 101)
+        seal(entry)
+      }
+    }.hasStackTraceContaining("Customer booked balance cannot be negative")
+    assertThat(jdbc.queryForList(snapshot)).isEqualTo(before)
+    assertThat(
+      jdbc.queryForObject(
+        "select finops.checked_booked_minor(-1, 'SIMULATED_CASH')",
+        Long::class.javaObjectType,
+      ),
+    ).isEqualTo(-1L)
+  }
+
+  private fun runtimeGrants(role: String) = Files.readString(Path.of("scripts/grant-ledger-runtime.sql"))
+    .lineSequence()
+    .filterNot { it.startsWith("\\") }
+    .joinToString("\n")
+    .replace(":\"runtime_role\"", role)
 
   private fun fundedJournal(): JournalEntry {
     val posted = ledger.fund(accounts.activeAccount(), Money.of("1", Currency.EUR), UUID.randomUUID())

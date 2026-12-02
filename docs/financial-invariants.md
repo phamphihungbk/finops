@@ -20,7 +20,7 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 | Posted entries and postings remain immutable | Implemented in Phase 3.2 by SQL mutation guards and documented restricted grants. Future corrections append compensating entries. Privileged owners can change guard definitions. |
 | One posting effect per operation | Unique business reference plus effect type. Unique original entry reference for full reversals. |
 | Available funds never become negative | Serialize all balance-changing operations with a shared per-account locking protocol. Lock multiple rows in a stable order and validate availability using current locked values. Add row-local balance checks where applicable. |
-| Projection agrees with authoritative records | Update projection in the posting or reservation transaction. Recompute from journal and holds in an independent verification query. |
+| Projection agrees with authoritative records | Phase 3.3 updates booked balances in the seal transaction. A read-only independent aggregate reports differences. Future holds contribute to available balance. |
 | Financial effects are atomic | Use one DB transaction for transfer state, postings, balances, idempotency, and outbox when present. Inject failures between writes and verify whole-operation rollback. |
 | Replay preserves financial effects | Uniqueness by authenticated caller, operation, and key. Atomically claim and persist a canonical fingerprint and result. Replay matching requests and reject conflicting ones. Recheck access to returned resources. |
 | Delivery and provider retries are safe | Deduplicate consumer effects by consumer and event ID in the effect transaction. Use one stable provider key and conditional payment transitions. Use status evidence before retrying uncertain actions. |
@@ -29,7 +29,7 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 
 | Decision | Resolve in |
 | --- | --- |
-| Operation-specific amount limits and narrowing policy for customer balance projections | 3.3 and later write phases |
+| Operation-specific limits and multi-account financial lock order | 3.4 and 3.5 |
 | Operational funding actor, durable audit policy, and any additional chart accounts | Before granting operational funding or adding new sources |
 | Projection rebuild procedure and exact account lifecycle locking protocol | 3.3–3.5 |
 | Idempotency retention, replay policy for business rejections, and versioned fingerprints | 3.6 |
@@ -45,4 +45,8 @@ Phase 2 exposes only activation, blocking, and unblocking. The account table rej
 
 ## Phase 3.2 posting guarantees
 
-Ledger is the authoritative source of financial postings. Each persisted posting is positive, currency-aligned, and belongs to a complete sealed journal. Domain and database balance checks use wide sums. Funding claims a unique business reference before provisioning and holds Account's lifecycle lock through commit. Derived totals do not yet define booked or available customer balances. See [ADR 0007](adr/0007-ledger-accounting-and-posting.md).
+Ledger is the authoritative source of financial postings. Each persisted posting is positive, currency-aligned, and belongs to a complete sealed journal. Domain and database balance checks use wide sums. Funding claims a unique business reference before provisioning and holds Account's lifecycle lock through commit. Phase 3.3 derives booked and available customer balances from sealed postings. See [ADR 0007](adr/0007-ledger-accounting-and-posting.md).
+
+## Phase 3.3 balance guarantees
+
+Sealing applies per-account normal-side deltas in the same PostgreSQL transaction. Wide arithmetic validates the final signed Money range and customer nonnegativity before narrowing. Holds are absent, so available equals booked. A verified owner with no ledger liability receives zero, while a missing projection for a known liability is an integrity failure. Projection drift repair reads sealed history under writer exclusion and never edits the history. See [ADR 0008](adr/0008-ledger-balance-projection.md).

@@ -1,4 +1,4 @@
--- Run as the migration owner after V3 against a dedicated runtime role.
+-- Run as the migration owner after V4 against a dedicated runtime role.
 -- Pass the pre-created role with psql -v runtime_role=your_role.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -7,4 +7,5 @@ GRANT SELECT, INSERT ON finops.account TO :"runtime_role";
 GRANT UPDATE (status, updated_at) ON finops.account TO :"runtime_role";
 GRANT SELECT, INSERT ON finops.ledger_account, finops.journal_entry, finops.ledger_posting TO :"runtime_role";
 GRANT UPDATE (sealed) ON finops.journal_entry TO :"runtime_role";
+GRANT SELECT ON finops.ledger_account_balance TO :"runtime_role";
 COMMIT;

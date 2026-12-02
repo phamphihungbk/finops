@@ -68,7 +68,7 @@ erDiagram
 
 A regular CHECK constraint sees one row. The database uses triggers for totals and final-state validation. Posting insertion and sealing both acquire the parent row lock. Read operations only return sealed journals. The API returns domain values and history line views, preserving generated database records inside Ledger. Spring Modulith checks that Ledger depends on Account's public API and Shared. [V3 migration](../../src/main/resources/db/migration/V3__create_double_entry_ledger.sql) · [Runtime grants](../../scripts/grant-ledger-runtime.sql)
 
-A journal describes an event. A posting is one account movement within that event. Derived accounting balances aggregate normal-side differences. Booked customer balances require a defined relationship to the liability and posted history. Available balances additionally account for policy and reservations. Materialized projections accelerate queries and write guards in later phases.
+A journal describes an event. A posting is one account movement within that event. Derived accounting balances aggregate normal-side differences. Booked customer balances require a defined relationship to the liability and posted history. Available balances additionally account for policy and reservations. Phase 3.3 maintains a synchronous booked projection and derives available until holds exist. See the [balance management guide](phase-03.3-balance-management.md).
 
 ## Testing
 

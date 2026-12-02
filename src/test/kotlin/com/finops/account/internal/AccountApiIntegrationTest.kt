@@ -2,6 +2,11 @@ package com.finops.account.internal
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.finops.PostgresTestConfiguration
+import com.finops.account.AccountId
+import com.finops.ledger.FundingResult
+import com.finops.ledger.LedgerService
+import com.finops.shared.Currency
+import com.finops.shared.Money
 import com.nimbusds.jose.jwk.source.ImmutableSecret
 import com.nimbusds.jose.proc.SecurityContext
 import java.time.Instant
@@ -20,6 +25,7 @@ import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
@@ -32,6 +38,8 @@ import org.springframework.test.context.ActiveProfiles
 @Import(PostgresTestConfiguration::class)
 class AccountApiIntegrationTest @Autowired constructor(
   private val http: TestRestTemplate,
+  private val ledger: LedgerService,
+  private val jdbc: JdbcTemplate,
   @Value("\${finops.auth.local-key}") encodedKey: String,
 ) {
   private val encoder = NimbusJwtEncoder(ImmutableSecret<SecurityContext>(Base64.getDecoder().decode(encodedKey)))
@@ -138,6 +146,67 @@ class AccountApiIntegrationTest @Autowired constructor(
     for (endpoint in listOf("$path/fund", "/api/v1/ledger/journal-entries")) {
       assertProblem(request(HttpMethod.POST, endpoint, customer), HttpStatus.FORBIDDEN, "access-denied")
     }
+  }
+
+  @Test
+  fun `owner reads zero and funded balances with exact decimals even when blocked`() {
+    val path = openAccount()
+    val id = UUID.fromString(path.substringAfterLast('/'))
+    val endpoint = "$path/balance"
+    assertBalance(request(HttpMethod.GET, endpoint, customer), id, "0.00")
+    assertState(request(HttpMethod.POST, "$path/activate", admin), "ACTIVE")
+    assertThat(ledger.fund(AccountId(id), Money.of("123.45", Currency.EUR), UUID.randomUUID()))
+      .isInstanceOf(FundingResult.Posted::class.java)
+    assertState(request(HttpMethod.POST, "$path/block", admin), "BLOCKED")
+    assertBalance(request(HttpMethod.GET, endpoint, customer), id, "123.45")
+  }
+
+  @Test
+  fun `balance requires customer scope and hides accounts from other owners`() {
+    val path = "${openAccount()}/balance"
+    assertProblem(request(HttpMethod.GET, path, null), HttpStatus.UNAUTHORIZED, "authentication-required")
+    assertProblem(request(HttpMethod.GET, path, admin), HttpStatus.FORBIDDEN, "access-denied")
+    assertProblem(request(HttpMethod.GET, path, token("not-a-uuid")), HttpStatus.FORBIDDEN, "access-denied")
+    assertProblem(request(HttpMethod.POST, path, customer), HttpStatus.FORBIDDEN, "access-denied")
+    assertProblem(
+      request(HttpMethod.GET, "$root/not-a-uuid/balance", customer),
+      HttpStatus.BAD_REQUEST,
+      "invalid-request",
+    )
+    val hidden = request(HttpMethod.GET, path, other)
+    val missing = request(HttpMethod.GET, "$root/${UUID.randomUUID()}/balance", other)
+    assertProblem(hidden, HttpStatus.NOT_FOUND, "account-not-found")
+    assertProblem(missing, HttpStatus.NOT_FOUND, "account-not-found")
+    assertThat(hidden.body?.path("detail")).isEqualTo(missing.body?.path("detail"))
+  }
+
+  @Test
+  fun `a funded account with a missing projection returns a safe integrity error`() {
+    val path = openAccount()
+    val id = UUID.fromString(path.substringAfterLast('/'))
+    assertState(request(HttpMethod.POST, "$path/activate", admin), "ACTIVE")
+    val result = ledger.fund(AccountId(id), Money.of("12.34", Currency.EUR), UUID.randomUUID()) as FundingResult.Posted
+    val liability = requireNotNull(ledger.findJournal(result.journalId)).postings.last().ledgerAccountId.value
+    jdbc.update("delete from finops.ledger_account_balance where ledger_account_id = ?", liability)
+    try {
+      assertProblem(
+        request(HttpMethod.GET, "$path/balance", customer),
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        "internal-error",
+      )
+    } finally {
+      jdbc.update("insert into finops.ledger_account_balance values (?, 1234, now())", liability)
+    }
+  }
+
+  private fun assertBalance(response: ResponseEntity<JsonNode>, id: UUID, amount: String) {
+    assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
+    assertThat(response.body?.path("accountId")?.asText()).isEqualTo(id.toString())
+    assertThat(response.body?.path("currency")?.asText()).isEqualTo("EUR")
+    assertThat(response.body?.path("bookedBalance")?.isTextual).isTrue()
+    assertThat(response.body?.path("bookedBalance")?.asText()).isEqualTo(amount)
+    assertThat(response.body?.path("availableBalance")?.asText()).isEqualTo(amount)
+    assertThat(response.body?.has("reservedBalance")).isFalse()
   }
 
   private fun openAccount(): String {

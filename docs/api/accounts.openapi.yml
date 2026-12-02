@@ -104,6 +104,30 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/accounts/{accountId}/balance:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      operationId: getAccountBalance
+      summary: Retrieve booked and available balances for an owned account
+      description: Requires accounts:customer. Accounts without a ledger liability return currency-correct zeroes.
+      responses:
+        '200':
+          description: The current account balance.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountBalance'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/accounts/{accountId}/activate:
     parameters:
       - $ref: '#/components/parameters/AccountId'
@@ -213,6 +237,24 @@ components:
         updatedAt:
           type: string
           format: date-time
+    AccountBalance:
+      type: object
+      required: [accountId, currency, bookedBalance, availableBalance]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        currency:
+          type: string
+          enum: [EUR]
+        bookedBalance:
+          type: string
+          pattern: '^[0-9]+[.][0-9]{2}$'
+          example: '100.00'
+        availableBalance:
+          type: string
+          pattern: '^[0-9]+[.][0-9]{2}$'
+          example: '100.00'
     AccountPage:
       type: object
       required: [items, limit, offset, hasMore]

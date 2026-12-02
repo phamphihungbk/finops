@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.2 double-entry ledger is implementation-complete. Phase 3.3 awaits an explicit request.
+Phase 3.3 balance management is implementation-complete. Phase 3.4 awaits an explicit request.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -11,7 +11,21 @@ Phase 3.2 double-entry ledger is implementation-complete. Phase 3.3 awaits an ex
 | [2 — Account management](phases/2.md) | Complete. Closure deferred. | [Walkthrough, exercises, and knowledge check](learning/phase-02-account.md) available. Learner evidence pending. |
 | [3.1 — Money and currency](phases/3.1.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.1-money-and-currency.md) available. Learner evidence pending. |
 | [3.2 — Double-entry ledger](phases/3.2.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.2-double-entry-ledger.md) available. Learner evidence pending. |
-| 3.3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [3.3 — Balance management](phases/3.3.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.3-balance-management.md) available. Learner evidence pending. |
+| 3.4–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+
+## Phase 3.3 verification
+
+Verified on Java 21 with PostgreSQL 17.12 Testcontainers on OrbStack. The phase started from clean commit `5819ce3`.
+
+| Check | Observed result |
+| --- | --- |
+| `./gradlew --no-daemon clean build` | Successful. Kotlin and Java compilation, ktlint, Detekt, and 70 tests passed without skips. |
+| Flyway and jOOQ | V1 through V4 applied, and clean jOOQ generation was reproducible. Upgrade tests backfilled V3 history and confirmed atomic V4 failure on a prior out-of-range balance. |
+| Financial consistency | PostgreSQL integration passed posting and projection failure injection, independent ledger comparison, overdraft and overflow checks, replay, and concurrent credits to one and multiple customer accounts. |
+| Reconstruction and security | Drift detection, idempotent locked repair, owner-only HTTP visibility, read-only projection grants, and Modulith boundary checks passed. |
+| Query performance | Local synthetic `EXPLAIN (ANALYZE, BUFFERS)` comparison recorded all three history sizes from 100 to 100,000 postings. Results and limitations are in the [learning guide](learning/phase-03.3-balance-management.md#query-performance). |
+| Documentation | Markdown links, OpenAPI references, four Mermaid diagram sources, seven exercises, and 15 questions checked. |
 
 ## Phase 3.2 verification
 
@@ -73,7 +87,8 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 - [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) defines local transaction and external delivery boundaries.
 - [ADR 0004](adr/0004-foundation-build-and-schema-generation.md) records the Java 21 stack, Spring Boot support trade-off, digest-pinned PostgreSQL, and isolated generation from Flyway migrations.
 - Source builds require Docker for jOOQ generation. Detekt runs source-only rules. Modulith now validates the first business module and checks visibility of its API and adapters.
-- [ADR 0007](adr/0007-ledger-accounting-and-posting.md) records the institutional chart, lazy liabilities, scope, posting seal, deployment roles, and trusted synthetic funding. Operator auditing, customer balance projections, and production role provisioning remain open.
+- [ADR 0008](adr/0008-ledger-balance-projection.md) records synchronous booked projections, owner reads, wide bounds, and maintenance repair. Reservations, historical balance queries, and operational performance validation remain future work.
+- [ADR 0007](adr/0007-ledger-accounting-and-posting.md) records the institutional chart, lazy liabilities, scope, posting seal, deployment roles, and trusted synthetic funding. Operator auditing and production role provisioning remain open.
 - [ADR 0006](adr/0006-money-representation.md) finalizes symmetric minor-unit limits, scales, exact JSON, and future PostgreSQL mapping. Financial write policies and monetary persistence await their implementing phases.
 - [ADR 0005](adr/0005-account-lifecycle-and-access.md) records the account lifecycle, locking, synthetic identity model, and closure prerequisites. Live issuer verification, durable admin auditing, and GitHub-hosted CI are outside the observed verification. Offset pagination can shift under concurrent inserts.
 - The [financial invariants](financial-invariants.md) list open accounting decisions and when to resolve them.
@@ -81,4 +96,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-Review [Phase 3.3 — Balance management](phases/3.3.md) when requested. Define booked and available balance semantics, rebuild checks, and safe narrowing of ledger totals.
+Review [Phase 3.4 — Internal transfers](phases/3.4.md) when requested. Start with the transfer posting protocol and the rules for using booked and available balances under concurrency.

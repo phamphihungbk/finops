@@ -98,11 +98,14 @@ internal class LedgerFundingIntegrationTest @Autowired constructor(
     try {
       val countSql = "select count(*) from finops.ledger_posting"
       val before = jdbc.queryForObject(countSql, Long::class.javaObjectType)
+      val balancesSql = "select * from finops.ledger_account_balance order by ledger_account_id"
+      val balancesBefore = jdbc.queryForList(balancesSql)
       assertThatThrownBy { ledger.fund(account, amount, reference) }
         .hasStackTraceContaining("Injected failure after first posting")
       assertThat(countReference(reference)).isZero()
       assertThat(countLiabilities(account)).isZero()
       assertThat(jdbc.queryForObject(countSql, Long::class.javaObjectType)).isEqualTo(before)
+      assertThat(jdbc.queryForList(balancesSql)).isEqualTo(balancesBefore)
       assertThat(ledger.fund(account, amount, UUID.randomUUID())).isInstanceOf(FundingResult.Posted::class.java)
     } finally {
       jdbc.execute("drop trigger test_fail_second_posting on finops.ledger_posting")

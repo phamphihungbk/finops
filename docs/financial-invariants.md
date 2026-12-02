@@ -5,7 +5,7 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 ## Initial working assumptions
 
 - Customer accounts are EUR-only and financial arithmetic is same-currency. No overdraft is allowed on customer accounts.
-- Money supports EUR (2 decimal places), JPY (0), and KWD (3), with signed minor units from `-Long.MAX_VALUE` to `Long.MAX_VALUE`. Parse decimal strings exactly, reject fractional minor units and overflow, and serialize fixed-scale decimal strings. Positive transfer and posting magnitudes are separate business rules. Future rows store `BIGINT` plus a currency code. See [ADR 0006](adr/0006-money-representation.md).
+- Money supports EUR (2 decimal places), JPY (0), and KWD (3), with signed minor units from `-Long.MAX_VALUE` to `Long.MAX_VALUE`. Parse decimal strings exactly, reject fractional minor units and overflow, and serialize fixed-scale decimal strings. Positive transfer and posting magnitudes are separate business rules. Ledger postings store `BIGINT` plus a currency code. See [ADR 0006](adr/0006-money-representation.md).
 - Treat customer deposits as credit-normal liabilities on FinOps' books. The ledger owns journal accounts. Customer liability accounts reference customer accounts. System accounts belong to the simulation. Debit-normal assets increase on debit. Credit-normal liabilities and equity increase on credit.
 - Fund accounts with authorized synthetic entries that debit a simulation cash asset and credit a customer liability. Internal transfer debits the sender liability and credits the recipient liability. An outbound payment settlement debits the customer liability and credits a simulation cash or clearing asset according to the final settlement chart.
 - Posted journal entries are authoritative for booked balance. Store a transactionally updated projection for reads and authorization. Active reservation records are authoritative for holds. Available balance equals booked balance less active holds.
@@ -16,8 +16,8 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 
 | Invariant | Planned enforcement |
 | --- | --- |
-| Debit equals credit for each currency in each posted entry | Check side and positive amounts per row. Use a single draft-to-post transaction and a database-controlled posting path that locks the journal entry, verifies grouped totals, and prevents direct writes to posted entries. Verify concurrent inserts and posting against real PostgreSQL. |
-| Posted entries and postings remain immutable | Restrict runtime DB privileges and enforce posted-row protection in PostgreSQL. Corrections append new entries. |
+| Debit equals credit for each currency in each posted entry | Implemented in Phase 3.2. Check sides, positive amounts, and composite currency keys. Seal validates both totals. An unsealed journal cannot commit. |
+| Posted entries and postings remain immutable | Implemented in Phase 3.2 by SQL mutation guards and documented restricted grants. Future corrections append compensating entries. Privileged owners can change guard definitions. |
 | One posting effect per operation | Unique business reference plus effect type. Unique original entry reference for full reversals. |
 | Available funds never become negative | Serialize all balance-changing operations with a shared per-account locking protocol. Lock multiple rows in a stable order and validate availability using current locked values. Add row-local balance checks where applicable. |
 | Projection agrees with authoritative records | Update projection in the posting or reservation transaction. Recompute from journal and holds in an independent verification query. |
@@ -29,8 +29,8 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 
 | Decision | Resolve in |
 | --- | --- |
-| Operation-specific amount limits and ledger aggregate enforcement using the approved Money bounds | 3.2 and later write phases |
-| Final chart of accounts, synthetic funding authority and reference, and PostgreSQL posting privileges and locks | 3.2 |
+| Operation-specific amount limits and narrowing policy for customer balance projections | 3.3 and later write phases |
+| Operational funding actor, durable audit policy, and any additional chart accounts | Before granting operational funding or adding new sources |
 | Projection rebuild procedure and exact account lifecycle locking protocol | 3.3–3.5 |
 | Idempotency retention, replay policy for business rejections, and versioned fingerprints | 3.6 |
 | Reversal authority, eligibility window, and operations workflow when funds are unavailable | 3.7 |
@@ -41,4 +41,8 @@ The project uses these defaults to plan tests and interfaces. Resolve open items
 
 ## Account closure prerequisite
 
-Phase 2 exposes only activation, blocking, and unblocking. The account table rejects `CLOSED` until the closing operation can verify zero booked balance, zero reserved funds, no unresolved payments, and no outstanding financial obligations against authoritative records. The future closing transaction must coordinate those checks with new financial operations. The account module's eligibility query is a snapshot and cannot authorize a financial write by itself. See [ADR 0005](adr/0005-account-lifecycle-and-access.md).
+Phase 2 exposes only activation, blocking, and unblocking. The account table rejects `CLOSED` until the closing operation can verify zero booked balance, zero reserved funds, no unresolved payments, and no outstanding financial obligations against authoritative records. The future closing transaction must coordinate those checks with new financial operations. The account module's point-in-time eligibility query is a snapshot. Financial writers use its transaction-required locked eligibility check. See [ADR 0005](adr/0005-account-lifecycle-and-access.md).
+
+## Phase 3.2 posting guarantees
+
+Ledger is the authoritative source of financial postings. Each persisted posting is positive, currency-aligned, and belongs to a complete sealed journal. Domain and database balance checks use wide sums. Funding claims a unique business reference before provisioning and holds Account's lifecycle lock through commit. Derived totals do not yet define booked or available customer balances. See [ADR 0007](adr/0007-ledger-accounting-and-posting.md).

@@ -114,3 +114,5 @@ The [persistence tests](../../src/test/kotlin/com/finops/account/internal/Accoun
 EUR is the only supported account currency. Offset pagination can shift under concurrent inserts. Local synthetic credentials are for loopback development and tests. External issuer integration and durable admin audit are follow-up work. Phase 2 does not calculate financial eligibility beyond account status. Learner completion awaits demonstrated reasoning or completed exercises. The [progress log](../implementation-progress.md) records implementation evidence separately.
 
 Phase 3.1 moved currency metadata to the shared enum. The account model, API, and database still enforce EUR. See the [Money and Currency guide](phase-03.1-money-and-currency.md).
+
+Phase 3.2 added a transaction-required Account eligibility API for Ledger. Funding locks the same customer row as activation and blocking. The existing snapshot method continues to support point-in-time queries. Ledger owns lazy liability provisioning and depends on Account's public API. See the [ledger guide](phase-03.2-double-entry-ledger.md).

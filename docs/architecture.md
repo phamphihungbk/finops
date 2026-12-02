@@ -48,3 +48,9 @@ Customers open pending accounts and read their own rows. Operators activate, blo
 ## Phase 3.1 shared monetary model
 
 The shared module exposes `Money` and `Currency` from its root package. The core types have no Spring, Jackson, or persistence dependencies. A module-internal Jackson adapter implements the fixed-scale decimal string contract. Account depends on the shared currency enum and enforces EUR as an account rule. Future persistence maps checked minor units and an explicit currency code. See [ADR 0006](adr/0006-money-representation.md).
+
+## Phase 3.2 ledger module
+
+Ledger owns the cash asset, customer deposit liabilities, and immutable posting history. Its public API provides trusted synthetic EUR funding and read-only journal and account history queries. Ledger depends on the public Account eligibility API and Shared Money types. An Account row lock protects funding eligibility through commit. A composite database foreign key connects a liability to its customer account and currency. Account owns customer status and remains independent of Ledger.
+
+A Spring transaction claims the reference, provisions any liability, and assembles and seals the complete journal. PostgreSQL independently protects currency compatibility, positive lines, equal totals, and immutability. Derived totals and customer availability remain separate concerns. See [ADR 0007](adr/0007-ledger-accounting-and-posting.md).

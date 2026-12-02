@@ -132,6 +132,14 @@ class AccountApiIntegrationTest @Autowired constructor(
     }
   }
 
+  @Test
+  fun `customers have no funding or generic journal posting endpoint`() {
+    val path = openAccount()
+    for (endpoint in listOf("$path/fund", "/api/v1/ledger/journal-entries")) {
+      assertProblem(request(HttpMethod.POST, endpoint, customer), HttpStatus.FORBIDDEN, "access-denied")
+    }
+  }
+
   private fun openAccount(): String {
     val response = request(HttpMethod.POST, root, customer, """{"currency":"EUR"}""")
     assertThat(response.statusCode).isEqualTo(HttpStatus.CREATED)

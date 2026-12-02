@@ -36,3 +36,7 @@ Real funds, live providers, regulatory certification, cryptocurrency, FX trading
 ## Phase 2 account rules
 
 Customers create pending EUR accounts and retrieve or page through their own accounts. Only administrators can activate a pending account, block an active account, or unblock a blocked account. Active accounts pass the account-status portion of eligibility. Closure requires authoritative evidence of zero booked balance, zero reservations, no unresolved payments, and no outstanding obligations.
+
+## Phase 3.2 ledger rules
+
+A trusted synthetic funding command posts a balanced EUR journal for an active account. It reuses the customer's single liability ledger account. PostgreSQL prevents duplicate source references, unbalanced commits, and ordinary writes to sealed history. Customer accounts gain financial history through journal postings. Customer balance projections and transaction endpoints remain later deliverables.

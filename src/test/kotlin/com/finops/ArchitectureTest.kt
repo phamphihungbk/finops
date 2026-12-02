@@ -3,6 +3,8 @@ package com.finops
 import com.finops.account.AccountEligibility
 import com.finops.account.internal.AccountController
 import com.finops.account.internal.PostgresAccountRepository
+import com.finops.ledger.LedgerService
+import com.finops.ledger.internal.PostgresLedgerRepository
 import com.finops.shared.Currency
 import com.finops.shared.Money
 import com.finops.shared.internal.MoneyJson
@@ -12,7 +14,7 @@ import org.springframework.modulith.core.ApplicationModules
 
 class ArchitectureTest {
   @Test
-  fun `account module is detected and application module boundaries are valid`() {
+  fun `account shared and ledger modules expose only their intended APIs`() {
     val modules = ApplicationModules.of(FinOpsApplication::class.java)
     val account = modules.getModuleByName("account").orElseThrow()
     assertThat(account.isExposed(AccountEligibility::class.java)).isTrue()
@@ -22,6 +24,11 @@ class ArchitectureTest {
     assertThat(shared.isExposed(Currency::class.java)).isTrue()
     assertThat(shared.isExposed(Money::class.java)).isTrue()
     assertThat(shared.isExposed(MoneyJson::class.java)).isFalse()
+    val ledger = modules.getModuleByName("ledger").orElseThrow()
+    assertThat(ledger.isExposed(LedgerService::class.java)).isTrue()
+    assertThat(ledger.isExposed(PostgresLedgerRepository::class.java)).isFalse()
+    assertThat(ledger.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
+      .containsOnly("account", "shared")
     modules.verify()
   }
 }

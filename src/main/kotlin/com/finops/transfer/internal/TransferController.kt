@@ -40,6 +40,9 @@ private val uuidSyntax = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
 private const val MAX_LIMIT = 100
 private const val MAX_OFFSET = 10_000
 
+internal fun HttpServletRequest.idempotencyKey(): UUID? = getHeaders(KEY_HEADER).toList().singleOrNull()
+  ?.takeIf(uuidSyntax::matches)?.let(UUID::fromString)
+
 internal data class TransferRequest(
   val sourceAccountId: UUID,
   val destinationAccountId: UUID,
@@ -70,8 +73,7 @@ internal class TransferController(private val transfers: TransferService, privat
     servletRequest: HttpServletRequest,
   ): ResponseEntity<*> {
     val actor = principal.customer()
-    val key = servletRequest.getHeaders(KEY_HEADER).toList().singleOrNull()
-      ?.takeIf(uuidSyntax::matches)?.let(UUID::fromString)
+    val key = servletRequest.idempotencyKey()
       ?: return problem(
         HttpStatus.BAD_REQUEST,
         "invalid-idempotency-key",

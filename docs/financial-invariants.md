@@ -32,7 +32,6 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 | Operation-specific limits and multi-account financial lock order | 3.4 and 3.5 |
 | Operational funding actor, durable audit policy, and any additional chart accounts | Before granting operational funding or adding new sources |
 | Projection rebuild procedure and exact account lifecycle locking protocol | 3.3–3.5 |
-| Reversal authority, eligibility window, and operations workflow when funds are unavailable | 3.7 |
 | Reservation expiry, delayed settlement, partial capture, and clearing-account model | 5.2–5.4 |
 | Provider status authority, reconciliation resolution process, and daily limit window and reversal treatment | 5.5 and 6.1–6.2 |
 
@@ -58,3 +57,7 @@ Transfer and Ledger commit together. The sender's liability debit and recipient'
 ## Phase 3.6 transfer replay
 
 A transfer success binds the request key for the life of the immutable transfer. The fingerprint and original result commit atomically with the journal and projections. A rolled-back attempt releases the key. Replay requires current access and leaves financial history unchanged. The separate business reference still prevents a second posting under another key. See [ADR 0011](adr/0011-transfer-idempotent-replay.md).
+
+## Phase 3.7 transfer reversal guarantees
+
+An authorized admin can append one exact inverse journal within seven elapsed days while both accounts are active. An insufficient-funds rejection leaves the original transfer available for retry until its original deadline. A unique reversal link and reciprocal journal checks protect the effect in PostgreSQL. The admin identity, reason, replay binding, inverse journal, and both projections share the commit. The participant views expose the reversal timestamp. See [ADR 0012](adr/0012-transfer-reversals.md).

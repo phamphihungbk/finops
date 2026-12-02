@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FinOps internal transfer API
-  version: 1.1.0
+  version: 1.2.0
   description: Available in the test profile and explicitly enabled environments. Transfer routes are disabled by default elsewhere.
 security:
   - bearerJwt: []
@@ -98,6 +98,76 @@ paths:
           $ref: '#/components/responses/Failure'
         '503':
           $ref: '#/components/responses/TransactionUnavailable'
+  /api/v1/transfers/{transferId}/reversals:
+    post:
+      operationId: reverseInternalTransfer
+      description: |
+        Requires accounts:admin scope and a verified operator identity. This route has its own
+        opt-in, enabled by default in the test profile only. Both accounts must be active.
+        New reversals expire seven elapsed days from the original completion timestamp.
+        A matching replay for the original admin remains available after expiry or an account block.
+      parameters:
+        - name: transferId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Exactly one UUID scoped to the authenticated admin and reversal operation.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  description: Required free text of 1 to 250 Unicode characters after trimming.
+      responses:
+        '201':
+          description: The reversal committed or its original success was replayed.
+          headers:
+            Idempotency-Replayed:
+              description: Present with value true only on replay.
+              schema:
+                type: string
+                const: 'true'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferReversal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A different request used the same committed key, or the transfer was already reversed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: An account is ineligible, the window expired, funds are insufficient, or the credit would overflow.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/Failure'
+        '503':
+          $ref: '#/components/responses/TransactionUnavailable'
   /api/v1/accounts/{accountId}/transfers:
     get:
       operationId: listInternalTransfersForAccount
@@ -162,7 +232,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: A customer identity and scope are required.
+      description: The route requires a verified identity and the applicable customer or admin scope.
       content:
         application/problem+json:
           schema:
@@ -245,6 +315,23 @@ components:
         direction:
           enum: [INCOMING, OUTGOING, BETWEEN_OWN_ACCOUNTS, null]
           description: Null on creation. History uses direction relative to the requested account.
+        reversedAt:
+          type: string
+          format: date-time
+          description: Present on detail and history after a reversal commits.
+    TransferReversal:
+      type: object
+      required: [id, originalTransferId, reversedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        originalTransferId:
+          type: string
+          format: uuid
+        reversedAt:
+          type: string
+          format: date-time
     TransferPage:
       type: object
       required: [items, limit, offset, hasMore]

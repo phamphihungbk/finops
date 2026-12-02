@@ -61,6 +61,9 @@ internal class ApiSecurity(private val json: ObjectMapper, private val environme
             .requestMatchers(HttpMethod.GET, "/api/v1/transfers/*", "/api/v1/accounts/*/transfers")
             .hasAuthority("SCOPE_accounts:customer")
         }
+        if (environment.getProperty("finops.transfers.reversals.enabled").equals("true", ignoreCase = true)) {
+          it.requestMatchers(HttpMethod.POST, "/api/v1/transfers/*/reversals").hasAuthority("SCOPE_accounts:admin")
+        }
         it.anyRequest().denyAll()
       }
       .exceptionHandling { it.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden) }

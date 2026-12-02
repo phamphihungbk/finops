@@ -386,6 +386,133 @@ class AccountApiIntegrationTest @Autowired constructor(
     }
   }
 
+  @Test
+  fun `successful admin reversal replays and participants see only the timestamp`() {
+    val source = activatedAccount(customer)
+    val destination = activatedAccount(other)
+    fund(source)
+    val body = transferBody(source, destination)
+    val keys = listOf(UUID.randomUUID().toString())
+    val created = request(HttpMethod.POST, "/api/v1/transfers", customer, body, keys)
+    val detail = checkNotNull(created.headers.location).path
+    val reversalKeys = listOf(UUID.randomUUID().toString())
+    val reversal = request(HttpMethod.POST, "$detail/reversals", admin, """{"reason":" Correction "}""", reversalKeys)
+    assertThat(reversal.statusCode).isEqualTo(HttpStatus.CREATED)
+    assertThat(reversal.headers.getFirst("Idempotency-Replayed")).isNull()
+    val result = checkNotNull(reversal.body)
+    val reversedAt = result.path("reversedAt").asText()
+    assertThat(reversedAt).isNotBlank()
+    val audit = jdbc.queryForMap(
+      "select admin_issuer, admin_subject, reason from finops.transfer_reversal where id = ?",
+      UUID.fromString(result.path("id").asText()),
+    )
+    assertThat(audit).containsEntry("admin_subject", "account-operator")
+      .containsEntry("admin_issuer", "urn:finops:local").containsEntry("reason", "Correction")
+    val replay = request(HttpMethod.POST, "$detail/reversals", admin, """{"reason":"Correction"}""", reversalKeys)
+    assertThat(replay.statusCode).isEqualTo(HttpStatus.CREATED)
+    assertThat(replay.headers.getFirst("Idempotency-Replayed")).isEqualTo("true")
+    assertThat(replay.body).isEqualTo(result)
+    val deniedReplay = request(
+      HttpMethod.POST,
+      "$detail/reversals",
+      customer,
+      """{"reason":"Correction"}""",
+      reversalKeys,
+    )
+    assertProblem(deniedReplay, HttpStatus.FORBIDDEN, "access-denied")
+    assertParticipantReversalViews(detail, source, destination, reversedAt)
+    assertThat(request(HttpMethod.POST, "/api/v1/transfers", customer, body, keys).body).isEqualTo(created.body)
+  }
+
+  private fun assertParticipantReversalViews(detail: String, source: String, destination: String, reversedAt: String) {
+    listOf(customer to source, other to destination).forEach { (viewer, account) ->
+      val view = checkNotNull(request(HttpMethod.GET, detail, viewer).body)
+      val history = checkNotNull(request(HttpMethod.GET, "$account/transfers?limit=1&offset=0", viewer).body)
+      listOf(view, history.path("items").path(0)).forEach {
+        assertThat(it.path("reversedAt").asText()).isEqualTo(reversedAt)
+        assertThat(it.toString()).doesNotContain("account-operator", "Correction")
+      }
+      assertThat(view.path(if (viewer == customer) "destinationAccountId" else "sourceAccountId").isNull).isTrue()
+    }
+    val stranger = token(UUID.randomUUID().toString())
+    assertProblem(request(HttpMethod.GET, detail, stranger), HttpStatus.NOT_FOUND, "transfer-not-found")
+  }
+
+  @Test
+  fun `reversal rejects unauthorized callers and invalid reasons or keys`() {
+    val path = "/api/v1/transfers/${UUID.randomUUID()}/reversals"
+    val valid = """{"reason":"Correction"}"""
+    assertProblem(request(HttpMethod.POST, path, null, valid), HttpStatus.UNAUTHORIZED, "authentication-required")
+    assertProblem(request(HttpMethod.POST, path, customer, valid), HttpStatus.FORBIDDEN, "access-denied")
+    val blankAdmin = token(" ", scope = "accounts:admin")
+    assertProblem(request(HttpMethod.POST, path, blankAdmin, valid), HttpStatus.FORBIDDEN, "access-denied")
+    val starts = AtomicInteger()
+    val listeners = manager.transactionExecutionListeners.toList()
+    manager.setTransactionExecutionListeners(
+      listeners + object : TransactionExecutionListener {
+        override fun beforeBegin(transaction: TransactionExecution) {
+          if (transaction.transactionName == "transfer-reversal") starts.incrementAndGet()
+        }
+      },
+    )
+    try {
+      assertInvalidReversalInputs(path, valid)
+      assertThat(starts.get()).isZero()
+      val boundary = """{"reason":" ${"x".repeat(250)} "}"""
+      assertProblem(request(HttpMethod.POST, path, admin, boundary), HttpStatus.NOT_FOUND, "transfer-not-found")
+      assertThat(starts.get()).isEqualTo(1)
+    } finally {
+      manager.setTransactionExecutionListeners(listeners)
+    }
+  }
+
+  @Test
+  fun `trailing reversal input is rejected before the transaction starts`() {
+    val source = activatedAccount(customer)
+    val destination = activatedAccount(other)
+    fund(source)
+    val created = request(HttpMethod.POST, "/api/v1/transfers", customer, transferBody(source, destination))
+    val path = "${checkNotNull(created.headers.location).path}/reversals"
+    val reason = """{"reason":"Correction"}"""
+    val keys = listOf(UUID.randomUUID().toString())
+    val starts = AtomicInteger()
+    val listeners = manager.transactionExecutionListeners.toList()
+    manager.setTransactionExecutionListeners(
+      listeners + object : TransactionExecutionListener {
+        override fun beforeBegin(transaction: TransactionExecution) {
+          if (transaction.transactionName == "transfer-reversal") starts.incrementAndGet()
+        }
+      },
+    )
+    try {
+      for (suffix in listOf(" trailing", """ {"reason":"Another document"}""")) {
+        val response = request(HttpMethod.POST, path, admin, reason + suffix, keys)
+        assertProblem(response, HttpStatus.BAD_REQUEST, "invalid-request")
+      }
+      assertThat(starts.get()).isZero()
+      val valid = request(HttpMethod.POST, path, admin, reason + " \n\t", keys)
+      assertThat(valid.statusCode).isEqualTo(HttpStatus.CREATED)
+      assertThat(valid.headers.getFirst("Idempotency-Replayed")).isNull()
+      assertThat(starts.get()).isEqualTo(1)
+    } finally {
+      manager.setTransactionExecutionListeners(listeners)
+    }
+  }
+
+  private fun assertInvalidReversalInputs(path: String, valid: String) {
+    val key = UUID.randomUUID().toString()
+    listOf(emptyList(), listOf("invalid"), listOf(key, key), listOf("$key,$key")).forEach { keys ->
+      assertProblem(
+        request(HttpMethod.POST, path, admin, valid, keys),
+        HttpStatus.BAD_REQUEST,
+        "invalid-idempotency-key",
+      )
+    }
+    listOf("{}", """{"reason":42}""", """{"reason":" "}""", """{"reason":"${"x".repeat(251)}"}""").forEach { body ->
+      assertProblem(request(HttpMethod.POST, path, admin, body), HttpStatus.BAD_REQUEST, "invalid-request")
+    }
+  }
+
   private fun activatedAccount(bearer: String): String {
     val opened = request(HttpMethod.POST, root, bearer, """{"currency":"EUR"}""")
     val path = checkNotNull(opened.headers.location).path
@@ -443,7 +570,9 @@ class AccountApiIntegrationTest @Autowired constructor(
     val headers = HttpHeaders().apply {
       if (token != null) setBearerAuth(token)
       if (body != null) contentType = MediaType.APPLICATION_JSON
-      if (method == HttpMethod.POST && path == "/api/v1/transfers") keys.forEach { add("Idempotency-Key", it) }
+      if (method == HttpMethod.POST && (path == "/api/v1/transfers" || path.endsWith("/reversals"))) {
+        keys.forEach { add("Idempotency-Key", it) }
+      }
     }
     return http.exchange(path, method, HttpEntity(body, headers), JsonNode::class.java)
   }

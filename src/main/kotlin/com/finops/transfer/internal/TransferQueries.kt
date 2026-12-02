@@ -1,5 +1,6 @@
 package com.finops.transfer.internal
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.finops.account.AccountId
 import com.finops.account.AccountOwnership
 import com.finops.account.CustomerId
@@ -24,6 +25,8 @@ internal data class TransferResponse(
   val completedAt: Instant,
   val reference: UUID?,
   val direction: TransferDirection?,
+  @get:JsonInclude(JsonInclude.Include.NON_NULL)
+  val reversedAt: Instant? = null,
 )
 
 internal data class TransferPage(
@@ -56,13 +59,17 @@ internal fun Transfer.response(
 internal class TransferQueries(
   private val transfers: PostgresTransferRepository,
   private val accounts: AccountOwnership,
+  private val reversals: PostgresReversalRepository,
 ) {
   fun detail(id: TransferId, viewer: CustomerId): TransferResponse? = transfers.find(id)?.visibleTo(viewer)
+    ?.copy(reversedAt = reversals.timestamps(listOf(id))[id.value])
 
   fun history(account: AccountId, viewer: CustomerId, limit: Int, offset: Int): TransferPage? {
     if (accounts.ownedCurrency(account, viewer) == null) return null
     val rows = transfers.history(account, limit + 1, offset)
-    val items = rows.take(limit).map { checkNotNull(it.visibleTo(viewer, account)) }
+    val page = rows.take(limit)
+    val reversed = reversals.timestamps(page.map { it.id })
+    val items = page.map { checkNotNull(it.visibleTo(viewer, account)).copy(reversedAt = reversed[it.id.value]) }
     return TransferPage(items, limit, offset, rows.size > limit)
   }
 

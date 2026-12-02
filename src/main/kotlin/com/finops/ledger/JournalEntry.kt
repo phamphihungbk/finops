@@ -15,6 +15,7 @@ enum class PostingDirection {
 enum class JournalSource {
   SIMULATED_FUNDING,
   INTERNAL_TRANSFER,
+  TRANSFER_REVERSAL,
 }
 
 data class JournalDetails(

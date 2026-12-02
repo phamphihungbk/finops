@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.6 transfer idempotency is implementation-complete and archived after explicit human approval. Phase 3.7 awaits an explicit request.
+Phase 3.7 transfer reversals is implementation-complete and was archived with explicit human approval on 2026-12-02. Phase 3.8 awaits an explicit request.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -15,11 +15,37 @@ Phase 3.6 transfer idempotency is implementation-complete and archived after exp
 | [3.4 — Internal transfers](phases/3.4.md) | Complete. HTTP routes are test-only. | [Walkthrough, exercises, and knowledge check](learning/phase-03.4-internal-transfers.md) available. Learner evidence pending. |
 | [3.5 — Database concurrency](phases/3.5.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.5-database-concurrency.md) available. Learner evidence pending. |
 | [3.6 — Transfer idempotency](phases/3.6.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.6-transfer-idempotency.md) available. Learner evidence pending. |
-| 3.7–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [3.7 — Transfer reversals](phases/3.7.md) | Complete. Archived on 2026-12-02. See the [canonical spec](../openspec/specs/transfer-reversals/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.7-transfer-reversals.md) available. Learner evidence pending. |
+| 3.8–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 3.7 verification
+
+| Acceptance area | Evidence |
+| --- | --- |
+| Clean build | `./gradlew --no-daemon clean build` passed on Java 21 with PostgreSQL 17.12 Testcontainers. 130 JUnit tests passed with zero failures and skips, including the HTTP regression for trailing JSON. Compilation, ktlint, Detekt, and Spring Modulith verification passed. |
+| Atomic inverse, linkage and upgrade | [V6-to-V7 migration test](../src/test/kotlin/com/finops/transfer/TransferIdempotencyMigrationTest.kt) preserved a keyed original and exercised restricted SQL grants, valid assembly, missing, extra and incorrect inverse lines, orphan and duplicate records, and mutation guards. Fresh generation applied V1–V7 on PostgreSQL 17.12. |
+| Funds, eligibility, concurrency and recovery | [Reversal integration tests](../src/test/kotlin/com/finops/transfer/TransferReversalIntegrationTest.kt) check exact inverse postings, independent balance sums, both account block cases, the cutoff and lock waits, contending operators and identical retries, competing debits in both orders, insufficient funds, overflow, manual retry, rollback after seal, and bounded retries. |
+| Scope, audit and participant read views | [HTTP integration tests](../src/test/kotlin/com/finops/account/internal/AccountApiIntegrationTest.kt) check authentication and scope, valid and invalid input, the persisted actor and trimmed reason, replay, and redacted detail and history for both participants. Transfer creation still replays the original receipt. |
+| Packaged application | A Java 21 JAR using the local profile and PostgreSQL 17.12 returned 403 when only ordinary transfers were enabled. With only reversals enabled and a restricted database login, a customer was denied. An admin request with malformed trailing input returned 400 and left zero reversals. The valid request then returned 201, replay returned 201, and a fresh key returned 409. PostgreSQL recorded one reversal and customer balances of EUR 100.00 and EUR 0.00. |
+| Planning and API documentation | Strict OpenSpec validation passed before archive. At archive, all 12 tasks were complete and the [main spec](../openspec/specs/transfer-reversals/spec.md) was synced from the [reviewed change](../openspec/changes/archive/2026-12-02-phase-3-7-transfer-reversals/proposal.md). Parsed the OpenAPI YAML and resolved all 40 local references. |
+
+### Independent review handoff
+
+Review the [Kotlin and Spring transaction entry](../src/main/kotlin/com/finops/transfer/internal/TransferReversalService.kt), [Ledger effect and module boundary](../src/main/kotlin/com/finops/ledger/LedgerTransfers.kt), [SQL constraints and privileges](../src/main/resources/db/migration/V7__transfer_reversals.sql), and [HTTP authorization and validation](../src/main/kotlin/com/finops/transfer/internal/TransferReversalController.kt) against the test evidence above. These paths cover outcomes, transaction ownership and retries, financial invariants and concurrency, identity and audit privacy, module boundaries, and the added query and persistence complexity.
+
+The independent review found that malformed trailing input could commit a reversal. The reversal endpoint now requires the JSON parser to consume the entire request body. The [HTTP regression](../src/test/kotlin/com/finops/account/internal/AccountApiIntegrationTest.kt#L470) verifies that trailing junk and a second JSON object both return 400 before any reversal transaction starts, and that whitespace alone is accepted.
+
+The following notes record the open follow-up and verification limits.
+
+| Severity | Review note |
+| --- | --- |
+| Low | Open follow-up. Reversal replay reconstructs the success body from stored fields using the current DTO and serializer. It returns the expected result today. Before changing the response format, preserve the original mapping by version or store the original response, and verify that an existing binding still replays the original status and field values after upgrade. [Replay repository](../src/main/kotlin/com/finops/transfer/internal/PostgresReversalRepository.kt#L59), [response mapping](../src/main/kotlin/com/finops/transfer/internal/TransferReversalController.kt#L56). |
+| Low | Verification limitation. The connection failure scenario injects a connection-class SQLSTATE at commit. A real network loss around the commit acknowledgment was outside this verification. [Retry integration test](../src/test/kotlin/com/finops/transfer/TransferReversalIntegrationTest.kt) |
+| Low | Verification limitation. Runtime authorization was exercised with synthetic JWTs. Live issuer wiring was outside the packaged smoke check. [Reversal ADR](adr/0012-transfer-reversals.md) |
 
 ## Phase 3.6 verification
 
@@ -146,4 +172,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-Phase 3.7 starts only by explicit request.
+Phase 3.8 starts only by explicit request.

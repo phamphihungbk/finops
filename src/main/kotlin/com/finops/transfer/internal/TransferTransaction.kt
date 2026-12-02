@@ -19,10 +19,11 @@ internal fun Throwable.sqlState(): String? =
 
 internal class TransferTransaction(
   manager: PlatformTransactionManager,
+  name: String = "internal-transfer",
   private val pause: (Long) -> Unit = { limit -> Thread.sleep(ThreadLocalRandom.current().nextLong(1, limit + 1)) },
 ) {
   private val transaction = TransactionTemplate(manager).apply {
-    setName("internal-transfer")
+    setName(name)
     isolationLevel = TransactionDefinition.ISOLATION_READ_COMMITTED
   }
 

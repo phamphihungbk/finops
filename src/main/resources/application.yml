@@ -53,3 +53,5 @@ spring:
 finops:
   transfers:
     enabled: true
+    reversals:
+      enabled: true

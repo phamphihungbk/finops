@@ -1,0 +1,40 @@
+# Financial invariants
+
+Phase 0 establishes design constraints. Phase 3 validates enforcement against PostgreSQL.
+
+## Initial working assumptions
+
+- Start with EUR, precision of two decimal places, and same-currency operations. Each customer account has one currency. No overdraft is allowed on customer accounts.
+- Represent money as checked Kotlin `Long` minor units and PostgreSQL `bigint`. Parse API decimal strings exactly, reject fractional minor units and overflow, and serialize a canonical fixed-scale amount with its currency. Reject cross-currency arithmetic and require positive command and posting amounts. See [ADR 0002](adr/0002-money-and-ledger.md).
+- Treat customer deposits as credit-normal liabilities on FinOps' books. The ledger owns journal accounts. Customer liability accounts reference customer accounts. System accounts belong to the simulation. Debit-normal assets increase on debit. Credit-normal liabilities and equity increase on credit.
+- Fund accounts with authorized synthetic entries that debit a simulation cash asset and credit a customer liability. Internal transfer debits the sender liability and credits the recipient liability. An outbound payment settlement debits the customer liability and credits a simulation cash or clearing asset according to the final settlement chart.
+- Posted journal entries are authoritative for booked balance. Store a transactionally updated projection for reads and authorization. Active reservation records are authoritative for holds. Available balance equals booked balance less active holds.
+- Reservations reduce available balance and leave booked balance unchanged. Settlement consumes a hold as it posts the agreed amount. Failed or cancelled operations may release a hold only once the provider outcome authorizes release. Ambiguous payment outcomes retain the hold until resolved.
+- Use one full reversing journal for an eligible original. The reversal swaps debit and credit postings and records actor, reason, and original reference. An internal reversal that would overdraw the recipient is rejected under the initial policy. A completed external payment reversal requires a confirmed provider reversal.
+
+## Enforcement
+
+| Invariant | Planned enforcement |
+| --- | --- |
+| Debit equals credit for each currency in each posted entry | Check side and positive amounts per row. Use a single draft-to-post transaction and a database-controlled posting path that locks the journal entry, verifies grouped totals, and prevents direct writes to posted entries. Verify concurrent inserts and posting against real PostgreSQL. |
+| Posted entries and postings remain immutable | Restrict runtime DB privileges and enforce posted-row protection in PostgreSQL. Corrections append new entries. |
+| One posting effect per operation | Unique business reference plus effect type. Unique original entry reference for full reversals. |
+| Available funds never become negative | Serialize all balance-changing operations with a shared per-account locking protocol. Lock multiple rows in a stable order and validate availability using current locked values. Add row-local balance checks where applicable. |
+| Projection agrees with authoritative records | Update projection in the posting or reservation transaction. Recompute from journal and holds in an independent verification query. |
+| Financial effects are atomic | Use one DB transaction for transfer state, postings, balances, idempotency, and outbox when present. Inject failures between writes and verify whole-operation rollback. |
+| Replay preserves financial effects | Uniqueness by authenticated caller, operation, and key. Atomically claim and persist a canonical fingerprint and result. Replay matching requests and reject conflicting ones. Recheck access to returned resources. |
+| Delivery and provider retries are safe | Deduplicate consumer effects by consumer and event ID in the effect transaction. Use one stable provider key and conditional payment transitions. Use status evidence before retrying uncertain actions. |
+
+## Open decisions and deadlines
+
+| Decision | Resolve in |
+| --- | --- |
+| Whether to extend beyond EUR, monetary API limits, ledger and aggregate overflow policy | 3.1 |
+| Final chart of accounts, synthetic funding authority and reference, and PostgreSQL posting privileges and locks | 3.2 |
+| Projection rebuild procedure and exact account lifecycle locking protocol | 3.3–3.5 |
+| Idempotency retention, replay policy for business rejections, and versioned fingerprints | 3.6 |
+| Reversal authority, eligibility window, and operations workflow when funds are unavailable | 3.7 |
+| Reservation expiry, delayed settlement, partial capture, and clearing-account model | 5.2–5.4 |
+| Provider status authority, reconciliation resolution process, and daily limit window and reversal treatment | 5.5 and 6.1–6.2 |
+
+The project uses these defaults to plan tests and interfaces. Resolve open items before implementing the behavior they govern.

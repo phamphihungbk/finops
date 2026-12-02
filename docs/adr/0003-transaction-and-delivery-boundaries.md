@@ -1,0 +1,9 @@
+# ADR 0003 — Financial transactions and external delivery
+
+Status: Accepted for Phase 0. Review the enforcement details in Phases 3.5, 4.1, and 5.5.
+
+Use synchronous JDBC and Spring transaction management for financial writes. Begin with Read Committed and a shared locking protocol across debit, reservation, and eligibility-changing operations. Acquire affected accounts in a deterministic order, recheck guarded state after locking, and retry transient database aborts from a fresh transaction. Compare optimistic locking, conditional updates, and Serializable during Phase 3.5. Serializable can detect additional anomalies but still requires retry logic. Independent writers must preserve the same invariants regardless of isolation choice.
+
+Commit journal, projection, and initiating operation state together. Add the event to that commit once the outbox exists. Direct broker sends would leave a failure window between database commit and message delivery. Send from a recoverable outbox and persist consumer deduplication with the effect.
+
+Keep all external calls outside financial database transactions. A provider timeout leaves settlement uncertain. Persist payment intent and active holds before calling out, then apply confirmed outcomes in a new transaction. Resolve uncertainty with provider status and reconciliation. Use one stable provider key across attempts.

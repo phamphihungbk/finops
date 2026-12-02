@@ -1,0 +1,34 @@
+# Architecture
+
+Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce packages as capabilities arrive. Each business package exposes an explicit API and owns its tables and write paths. Use subpackages for implementation when useful. Verify allowed dependencies and cycles with Spring Modulith. Kotlin `internal` limits compilation-module visibility and offers no package isolation. See [ADR 0001](adr/0001-modular-monolith.md).
+
+## Module ownership and allowed directions
+
+| Module | Owns | Allowed business dependencies |
+| --- | --- | --- |
+| account | Owner, currency, lifecycle, eligibility | shared |
+| ledger | Ledger accounts, journal, postings, balance projections, reservations | account, shared |
+| transfer | Transfer state, history, request idempotency, orchestration | account, ledger, outbox from 4.1, risk from 6.2 if applied |
+| payment | Payment state, provider adapter, recovery, provider idempotency | account, ledger, outbox, risk from 6.2 |
+| outbox | Durable event records, claims, retry metadata, Kafka publisher | shared |
+| reconciliation | Provider/internal comparisons, reports, run history | payment, ledger |
+| risk | Limits and simulated risk results | account, shared |
+| notification | Consumed event identities and simulated delivery | event contracts through explicit named interfaces |
+| shared | Money, currency, and narrowly shared value or event contracts | None |
+| config | Framework wiring | Business modules as needed for wiring |
+
+Additional modules can use shared value types where necessary. Module callers use public commands, queries, or versioned events. Each module controls access to its repositories. Keep adapters behind module boundaries and add interfaces where a genuine boundary needs them.
+
+## Write and recovery paths
+
+- Transfers use a synchronous orchestration transaction. Validate eligibility under the chosen transaction protocol, lock balance rows in a deterministic order, write balanced postings and projections, and commit transfer state with its idempotency result. Starting in 4.1, append the outbox record in the same commit.
+- Keep the transaction on an intercepted Spring entry point or use an explicit transaction template. Verify jOOQ uses the same transaction-bound connection. Business rejections must occur before financial mutations or use a boundary that rolls back those mutations. Name the rollback policy and test it.
+- Publish outbox claims through short database transactions. Call Kafka outside those transactions. Mark a publication complete only after broker acknowledgment. Expired claims recover after crashes and can redeliver the same event ID.
+- Payments persist intent and reservation changes in short transactions. Call the provider outside the transaction. Apply a confirmed outcome in another transaction with guarded transitions and unique financial effect identities. Query provider status or reconcile ambiguous outcomes.
+- Store journal and projections in PostgreSQL. Rebuild projections from journal records and active reservations. Reconciliation reads through module APIs and writes findings for review.
+
+## Dependency introduction
+
+Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4 adds Kafka, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Add MockK only where a phase needs it.
+
+See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) for the transaction and recovery trade-offs.

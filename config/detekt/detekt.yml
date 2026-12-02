@@ -1,0 +1,10 @@
+config:
+  validation: true
+
+complexity:
+  LongMethod:
+    threshold: 40
+
+style:
+  MaxLineLength:
+    maxLineLength: 120

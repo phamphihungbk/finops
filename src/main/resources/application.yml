@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: finops
+  datasource:
+    url: ${FINOPS_DB_URL}
+    username: ${FINOPS_DB_USER}
+    password: ${FINOPS_DB_PASSWORD}
+    hikari:
+      pool-name: finops
+      maximum-pool-size: ${FINOPS_DB_POOL_SIZE:10}
+      connection-timeout: 3000
+  flyway:
+    default-schema: finops
+  jooq:
+    sql-dialect: POSTGRES
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db

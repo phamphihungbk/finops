@@ -1,0 +1,5 @@
+spring:
+  datasource:
+    url: ${FINOPS_DB_URL:jdbc:postgresql://127.0.0.1:5432/finops}
+    username: ${FINOPS_DB_USER:finops}
+    password: ${FINOPS_DB_PASSWORD:finops-local}

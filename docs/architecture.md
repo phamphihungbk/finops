@@ -32,3 +32,9 @@ Additional modules can use shared value types where necessary. Module callers us
 Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4 adds Kafka, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Add MockK only where a phase needs it.
 
 See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) for the transaction and recovery trade-offs.
+
+## Phase 1 runtime and build
+
+The `com.finops` application starts Spring MVC and exposes Actuator health. Readiness includes database connectivity. Liveness observes application state. Runtime HikariCP, Flyway, and jOOQ are wired by Spring Boot using the configured PostgreSQL DataSource. Flyway initializes the `finops` schema and records versioned migration history.
+
+The Gradle build generates Java from the same Flyway migrations on a disposable PostgreSQL instance. The generated namespace `com.finopsdb.jooq` sits outside the application module package root. The architecture test runs `ApplicationModules.verify()` against that root. Business packages and their allowed dependencies enter with their features. See [ADR 0004](adr/0004-foundation-build-and-schema-generation.md).

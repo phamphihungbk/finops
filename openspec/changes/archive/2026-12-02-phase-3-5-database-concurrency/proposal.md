@@ -23,6 +23,6 @@ The main spec catalog is empty. This change introduces its first capability cont
 
 ## Impact
 
-[Phase 3.5](../../../docs/phases/3.5.md) touches the Transfer orchestration boundary and the Account and Ledger lock protocol. The affected [financial invariants](../../../docs/financial-invariants.md) are nonnegative available funds, one posting effect per operation, balanced immutable postings, atomic financial effects, and projection consistency. Authorization and module boundaries remain part of the regression checks. No new dependencies are proposed.
+[Phase 3.5](../../../../docs/phases/3.5.md) touches the Transfer orchestration boundary and the Account and Ledger lock protocol. The affected [financial invariants](../../../../docs/financial-invariants.md) are nonnegative available funds, one posting effect per operation, balanced immutable postings, atomic financial effects, and projection consistency. Authorization and module boundaries remain part of the regression checks. No new dependencies are proposed.
 
-**Status** — Proposed. Explicit human design approval is required before implementation.
+**Status** — Design approved. See the [implementation progress record](../../../../docs/implementation-progress.md#phase-35-verification) for verification and review status.

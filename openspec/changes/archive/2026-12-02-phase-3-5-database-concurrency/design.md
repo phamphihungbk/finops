@@ -1,10 +1,10 @@
 # Phase 3.5 design
 
-**Status** — Proposed. Implementation requires explicit human approval of this design.
+**Status** — Approved for implementation and archived following separate human approval. See [ADR 0010](../../../../docs/adr/0010-postgresql-transfer-concurrency.md).
 
 ## Context
 
-[TransferService](../../../src/main/kotlin/com/finops/transfer/TransferService.kt) uses a Spring transaction template at Read Committed. It locks both Account rows through the Account API, claims the actor-scoped business reference, and calls the Ledger write API in the same transaction. [LedgerTransfers](../../../src/main/kotlin/com/finops/ledger/LedgerTransfers.kt) locks the liability projections before checking funds. Trusted funding uses one Account lock and the V4 seal. Account lifecycle changes lock the same Account rows. [ADR 0009](../../../docs/adr/0009-internal-transfer-transaction.md) records the current transfer transaction and problem mapping.
+[TransferService](../../../../src/main/kotlin/com/finops/transfer/TransferService.kt) uses a Spring transaction template at Read Committed. It locks both Account rows through the Account API, claims the actor-scoped business reference, and calls the Ledger write API in the same transaction. [LedgerTransfers](../../../../src/main/kotlin/com/finops/ledger/LedgerTransfers.kt) locks the liability projections before checking funds. Trusted funding uses one Account lock and the V4 seal. Account lifecycle changes lock the same Account rows. [ADR 0009](../../../../docs/adr/0009-internal-transfer-transaction.md) records the current transfer transaction and problem mapping.
 
 ## Goals / Non-Goals
 
@@ -24,7 +24,7 @@ Full request replay, normal-profile HTTP activation, external movements, a stand
 2. **Retry outside the transfer transaction template.** Use a maximum of three attempts, including the first. Retry PostgreSQL `40P01` and `40001` when the transaction boundary has exited and PostgreSQL has reported the abort. Match SQLSTATE from the underlying exception, including wrapped commit failures. Keep the actor and business reference stable across attempts. Reacquire locks, re-read eligibility and funds, and let the database arbitrate reference collisions. Use short jittered delays up to 25 ms and 50 ms respectively between failed attempts, with no bound connection during the delay. Stop on interruption and preserve the interrupt flag. A small operation-local policy keeps the retry scope explicit. [PostgreSQL serialization failure handling](https://www.postgresql.org/docs/17/mvcc-serialization-failure-handling.html)
 3. **Keep the existing failure contract.** Exhausted retryable aborts keep the test HTTP adapter's existing sanitized `503`. A `55P03` lock failure remains an immediate `503`. Expected business rejections, SQL integrity failures, and ambiguous commit or connection errors leave the retry loop immediately. PostgreSQL may have committed on an ambiguous connection failure. The caller must not be told that it rolled back. The Phase 3.6 change will address request replay and activation.
 4. **Preserve the seal as projection writer.** Evaluate optimistic version checks, atomic conditional updates, and Serializable in controlled comparisons. Direct conditional projection debits would add a second writer alongside the seal. Optimistic changes need a defined conflict and reload protocol. Serializable changes which anomalies cause aborts and still needs retry. Ordered locking keeps the current schema and reuses the established trigger enforcement.
-5. **Record the decision after approval.** Add a focused concurrency ADR that contextualizes [ADR 0003](../../../docs/adr/0003-transaction-and-delivery-boundaries.md) and [ADR 0009](../../../docs/adr/0009-internal-transfer-transaction.md). Link the ADR and the verified capability spec during review. Update the main spec when the verified change is archived.
+5. **Record the decision after approval.** Add a focused concurrency ADR that contextualizes [ADR 0003](../../../../docs/adr/0003-transaction-and-delivery-boundaries.md) and [ADR 0009](../../../../docs/adr/0009-internal-transfer-transaction.md). Link the ADR and the verified capability spec during review. Update the main spec when the verified change is archived.
 
 ## Risks / Trade-offs
 

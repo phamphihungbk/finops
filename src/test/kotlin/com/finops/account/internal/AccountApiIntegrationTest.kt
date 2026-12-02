@@ -290,6 +290,39 @@ class AccountApiIntegrationTest @Autowired constructor(
     )
   }
 
+  @Test
+  fun `exhausted transfer retries return a sanitized unavailable problem`() {
+    val source = activatedAccount(customer)
+    val destination = activatedAccount(other)
+    fund(source)
+    val reference = UUID.randomUUID()
+    val body = transferBody(source, destination, reference)
+    jdbc.execute(
+      """
+      create function finops.test_abort_http_transfer() returns trigger language plpgsql as $$
+      begin
+        if new.business_reference = '$reference' then
+          raise exception 'Internal failure detail' using errcode = '40001';
+        end if;
+        return null;
+      end;
+      $$;
+      create constraint trigger test_abort_http_transfer after insert on finops.transfer
+        deferrable initially deferred for each row execute function finops.test_abort_http_transfer();
+      """.trimIndent(),
+    )
+    try {
+      val response = request(HttpMethod.POST, "/api/v1/transfers", customer, body)
+      assertProblem(response, HttpStatus.SERVICE_UNAVAILABLE, "transaction-unavailable")
+      assertThat(response.body.toString()).doesNotContain("Internal failure detail")
+      assertBalance(request(HttpMethod.GET, "$source/balance", customer), pathId(source), "100.00")
+      assertBalance(request(HttpMethod.GET, "$destination/balance", other), pathId(destination), "0.00")
+    } finally {
+      jdbc.execute("drop trigger test_abort_http_transfer on finops.transfer")
+      jdbc.execute("drop function finops.test_abort_http_transfer()")
+    }
+  }
+
   private fun activatedAccount(bearer: String): String {
     val opened = request(HttpMethod.POST, root, bearer, """{"currency":"EUR"}""")
     val path = checkNotNull(opened.headers.location).path
@@ -302,9 +335,9 @@ class AccountApiIntegrationTest @Autowired constructor(
     assertThat(result).isInstanceOf(FundingResult.Posted::class.java)
   }
 
-  private fun transferBody(source: String, destination: String): String =
+  private fun transferBody(source: String, destination: String, reference: UUID = UUID.randomUUID()): String =
     """{"sourceAccountId":"${pathId(source)}","destinationAccountId":"${pathId(destination)}",
-      "amount":"30.00","currency":"EUR","reference":"${UUID.randomUUID()}"}"""
+      "amount":"30.00","currency":"EUR","reference":"$reference"}"""
 
   private fun pathId(account: String): UUID = UUID.fromString(account.substringAfterLast('/'))
 

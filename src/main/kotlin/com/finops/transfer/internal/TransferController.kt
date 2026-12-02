@@ -11,7 +11,6 @@ import com.finops.transfer.TransferResult
 import com.finops.transfer.TransferResult.Rejection
 import com.finops.transfer.TransferService
 import java.net.URI
-import java.sql.SQLException
 import java.util.Locale
 import java.util.UUID
 import org.slf4j.LoggerFactory
@@ -103,11 +102,14 @@ internal class TransferController(private val transfers: TransferService, privat
 
   @ExceptionHandler(DataAccessException::class, TransactionException::class, IllegalStateException::class)
   fun databaseFailure(failure: RuntimeException): ResponseEntity<ProblemDetail> {
-    val state = generateSequence<Throwable>(failure) { it.cause }.filterIsInstance<SQLException>().firstOrNull()
-      ?.sqlState
+    val state = failure.sqlState()
     log.error("Transfer operation failed ({})", failure.javaClass.simpleName)
     return if (state in setOf("40P01", "40001", "55P03")) {
-      problem(HttpStatus.SERVICE_UNAVAILABLE, "transaction-unavailable", "The database aborted the transaction.")
+      problem(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "transaction-unavailable",
+        "The transfer operation is temporarily unavailable.",
+      )
     } else {
       problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "The transfer operation could not be completed.")
     }

@@ -65,3 +65,8 @@ PostgreSQL maintains one booked balance per ledger account. V4 backfills existin
 Transfer owns immutable completed records and authorized reads. The application service opens one Read Committed transaction through a template. Account locks both customer rows in PostgreSQL UUID order and exposes their owner, currency, and eligibility. Ledger obtains both liability balance locks in ledger UUID order and checks funds and overflow before sealing the debit and credit. The previous projection trigger handles both sides of the booked change. Deferred constraints link each transfer to its exact sealed journal at commit.
 
 Transfer uses the Account and Ledger public APIs. Account remains independent of both financial modules. The database link checks ensure that ordinary SQL writers cannot commit an orphan or a mismatched journal. The actor-scoped business reference protects one financial effect. The test-only HTTP adapter enforces ownership of the source and redacts counterparty fields in history. See [ADR 0009](adr/0009-internal-transfer-transaction.md) and the [OpenAPI contract](api/transfers.openapi.yml).
+
+
+## Phase 3.5 transfer retry
+
+Transfer retains the Account-then-Ledger lock protocol. Each attempt owns a Read Committed transaction. The application considers a new attempt after a confirmed PostgreSQL deadlock or serialization abort only when Spring has completed rollback and released the transaction-bound JDBC resources. The three-attempt limit preserves the actor and business reference and reruns the current eligibility and funds checks. See [ADR 0010](adr/0010-postgresql-transfer-concurrency.md).

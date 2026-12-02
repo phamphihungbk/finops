@@ -11,15 +11,14 @@ import com.finops.ledger.LedgerTransferRejection
 import com.finops.ledger.LedgerTransfers
 import com.finops.transfer.TransferResult.Rejection
 import com.finops.transfer.internal.PostgresTransferRepository
+import com.finops.transfer.internal.TransferTransaction
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
-import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
-import org.springframework.transaction.support.TransactionTemplate
 
 @Service
 class TransferService internal constructor(
@@ -28,9 +27,7 @@ class TransferService internal constructor(
   private val transfers: PostgresTransferRepository,
   manager: PlatformTransactionManager,
 ) {
-  private val transaction = TransactionTemplate(manager).apply {
-    isolationLevel = TransactionDefinition.ISOLATION_READ_COMMITTED
-  }
+  private val transaction = TransferTransaction(manager)
 
   // This operation owns the outermost transaction so translated failures are already rolled back.
   @Transactional(propagation = Propagation.NEVER)
@@ -41,7 +38,7 @@ class TransferService internal constructor(
       else -> null
     }
     return invalid ?: try {
-      checkNotNull(transaction.execute { executeLocked(actor, command) })
+      transaction.execute { executeLocked(actor, command) }
     } catch (rejection: LedgerTransferRejected) {
       when (rejection.reason) {
         LedgerTransferRejection.INSUFFICIENT_FUNDS -> Rejection.INSUFFICIENT_FUNDS

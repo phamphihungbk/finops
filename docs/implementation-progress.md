@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.4 internal transfers is implementation-complete after explicit design approval. OpenSpec adoption is approved. The [Phase 3.5 proposal](../openspec/changes/phase-3-5-database-concurrency/proposal.md) awaits separate design approval.
+Phase 3.5 transfer concurrency is implementation-complete and archived after explicit human approval. Phase 3.6 awaits an explicit request.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -13,12 +13,27 @@ Phase 3.4 internal transfers is implementation-complete after explicit design ap
 | [3.2 — Double-entry ledger](phases/3.2.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.2-double-entry-ledger.md) available. Learner evidence pending. |
 | [3.3 — Balance management](phases/3.3.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.3-balance-management.md) available. Learner evidence pending. |
 | [3.4 — Internal transfers](phases/3.4.md) | Complete. HTTP routes are test-only. | [Walkthrough, exercises, and knowledge check](learning/phase-03.4-internal-transfers.md) available. Learner evidence pending. |
-| [3.5 — Database concurrency](phases/3.5.md) | OpenSpec planning. Implementation pending. | Preview in the change design. Learner evidence pending. |
+| [3.5 — Database concurrency](phases/3.5.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.5-database-concurrency.md) available. Learner evidence pending. |
 | 3.6–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
-Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Its implementation tasks are pending design approval. Archive and spec merge were exercised on a disposable change during evaluation. FinOps has an empty main spec catalog until its first reviewed archive.
+Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 3.5 verification
+
+The [OpenSpec change](../openspec/changes/archive/2026-12-02-phase-3-5-database-concurrency/design.md) received explicit implementation approval. [ADR 0010](adr/0010-postgresql-transfer-concurrency.md) records the approved lock order and bounded retry decisions.
+
+| Check | Observed result |
+| --- | --- |
+| Focused Gradle tests and Detekt | `./gradlew --no-daemon test --tests '*Transfer*Test' --tests '*PostgresConcurrencyComparisonTest' --tests '*AccountApiIntegrationTest' detekt` passed 45 tests. |
+| Clean build and strict validation | `./gradlew --no-daemon clean build` passed 106 tests with zero failures or skips on Java 21 and PostgreSQL 17.12, including a fresh rerun before archive. Flyway applied V1–V5, jOOQ generated sources, and compilation, ktlint, Detekt, and Modulith passed. `openspec validate --all --strict` passed. |
+| Retry boundary | A separate PostgreSQL session observed each failed attempt as `aborted` before the next began, with no transfer, journal, or balance effect from either failure. The retry thread had no active transaction or bound JDBC resource. Of three distinct transaction IDs, only the last committed. |
+| Recovery and invariants | A real two-session deadlock recovered to one transfer effect. Controlled commit-phase aborts tested fresh eligibility, reference contention, exhaustion, and failure exclusions. Concurrent funding and transfers matched independent sums of sealed postings. |
+| Comparison | Both stale writes succeeded under Read Committed and lost one debit. Ordered row locks and an atomic conditional update applied both. Optimistic version locking detected a conflict. Repeatable Read and Serializable each produced a serialization abort in the controlled race. |
+| HTTP and packaging | Test profile returned a sanitized `503` after exhausted attempts. The packaged JAR returned `403` on all three transfer routes under the local profile. Under the test profile, a synthetic transfer using the restricted runtime role returned `201` with expected balances and redacted recipient history. |
+
+Retry count and added backoff are bounded. Database waits still determine overall execution time. The connection-loss scenario injects a connection-class SQLSTATE. It does not simulate a network break during an actual commit. Transfer HTTP activation and response replay remain Phase 3.6 work. Human archive approval was received on 2026-12-02. All 11 OpenSpec tasks are complete. The [canonical spec](../openspec/specs/financial-concurrency/spec.md) contains all three requirements and ten scenarios from the reviewed delta.
 
 ## Phase 3.4 verification
 
@@ -116,4 +131,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-Review the [Phase 3.5 OpenSpec design](../openspec/changes/phase-3-5-database-concurrency/design.md). Request implementation separately after approving the design.
+The next development change is [Phase 3.6 — Transfer idempotency](phases/3.6.md) when explicitly requested.

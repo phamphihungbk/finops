@@ -235,6 +235,27 @@ internal class TransferIntegrationTest @Autowired constructor(
   }
 
   @Test
+  fun `transfer waits for funding and sees the newly committed funds`() {
+    val source = account(opening = 20)
+    val destination = account()
+    val request = command(source, destination, 80)
+    Executors.newSingleThreadExecutor().use { worker ->
+      val result = checkNotNull(
+        transactions.execute {
+          val funding = ledger.fund(source, Money.ofMinorUnits(100, Currency.EUR), UUID.randomUUID())
+          assertThat(funding).isInstanceOf(FundingResult.Posted::class.java)
+          val blocker = checkNotNull(jdbc.queryForObject("select pg_backend_pid()", Int::class.javaObjectType))
+          worker.submit<TransferResult> { transfers.execute(actor, request) }.also { awaitBlocked(blocker) }
+        },
+      )
+      assertThat(result.get(10, TimeUnit.SECONDS)).isInstanceOf(TransferResult.Completed::class.java)
+    }
+    assertThat(count(request.reference)).isEqualTo(1)
+    assertThat(booked(source)).isEqualTo(40).isEqualTo(reconstruct(source))
+    assertThat(booked(destination)).isEqualTo(80).isEqualTo(reconstruct(destination))
+  }
+
+  @Test
   fun `generated transfer sequences conserve value and projections match journal reconstruction`() {
     runBlocking {
       val amounts = Arb.long(1, 200)

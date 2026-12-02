@@ -1,6 +1,6 @@
 # ADR 0003 — Financial transactions and external delivery
 
-Status: Accepted for Phase 0. Review the enforcement details in Phases 3.5, 4.1, and 5.5.
+Status: Accepted for Phase 0. Phase 3.5 applies the concurrency policy for internal transfers in [ADR 0010](0010-postgresql-transfer-concurrency.md). Phases 4.1 and 5.5 define delivery and provider recovery details.
 
 Use synchronous JDBC and Spring transaction management for financial writes. Begin with Read Committed and a shared locking protocol across debit, reservation, and eligibility-changing operations. Acquire affected accounts in a deterministic order, recheck guarded state after locking, and retry transient database aborts from a fresh transaction. Compare optimistic locking, conditional updates, and Serializable during Phase 3.5. Serializable can detect additional anomalies but still requires retry logic. Independent writers must preserve the same invariants regardless of isolation choice.
 

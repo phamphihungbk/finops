@@ -61,6 +61,6 @@ Entry depends on Phase 6.
 - [7.4 — Database performance](phases/7.4.md)
 - [7.5 — Reliability and final verification](phases/7.5.md)
 
-Phase 1 requires explicit user approval. Resolve [open financial decisions](financial-invariants.md#open-decisions-and-deadlines) within their listed phases before coding affected behavior. Verify concurrent safeguards and idempotency before enabling money-moving transfer endpoints. Introduce Kafka when the outbox contract is ready.
+Use [OpenSpec](openspec-workflow.md) for new changes starting with Phase 3.5. The [approval gates](../AGENTS.md#openspec-approval-gates) govern implementation and archive. Phase 1 requires explicit user approval. Resolve [open financial decisions](financial-invariants.md#open-decisions-and-deadlines) within their listed phases before coding affected behavior. Verify concurrent safeguards and idempotency before enabling money-moving transfer endpoints. Introduce Kafka when the outbox contract is ready.
 
 Each milestone requires applicable checks, architectural and financial invariant verification, accurate documentation, and recorded limitations. Close learning work only after the learner demonstrates understanding. Schedule independent review after each major milestone and request each follow-on phase explicitly.

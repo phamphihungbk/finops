@@ -29,7 +29,7 @@ Additional modules can use shared value types where necessary. Module callers us
 
 ## Dependency introduction
 
-Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4 adds Kafka, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Add MockK only where a phase needs it.
+Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4 adds Kafka, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Use test doubles where they serve the test and keep infrastructure behavior in integration tests.
 
 See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) for the transaction and recovery trade-offs.
 

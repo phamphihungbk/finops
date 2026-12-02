@@ -55,6 +55,10 @@ Phase 3.4 provides atomic EUR transfers between active accounts, source ownershi
 
 See the [transfer walkthrough, exercises, and knowledge check](docs/learning/phase-03.4-internal-transfers.md).
 
+## Develop with OpenSpec
+
+Use the [OpenSpec workflow](docs/openspec-workflow.md) to propose and review new changes in Codex. Start with `$openspec-explore` or `$openspec-propose`. The current milestone and next change are in the [progress record](docs/implementation-progress.md). Significant changes need explicit design approval before implementation and human review before archive.
+
 ## Verify
 
 ```sh

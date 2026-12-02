@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.4 internal transfers is implementation-complete after explicit design approval. Phase 3.5 awaits an explicit request.
+Phase 3.4 internal transfers is implementation-complete after explicit design approval. OpenSpec adoption is approved. The [Phase 3.5 proposal](../openspec/changes/phase-3-5-database-concurrency/proposal.md) awaits separate design approval.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -13,7 +13,12 @@ Phase 3.4 internal transfers is implementation-complete after explicit design ap
 | [3.2 — Double-entry ledger](phases/3.2.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.2-double-entry-ledger.md) available. Learner evidence pending. |
 | [3.3 — Balance management](phases/3.3.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.3-balance-management.md) available. Learner evidence pending. |
 | [3.4 — Internal transfers](phases/3.4.md) | Complete. HTTP routes are test-only. | [Walkthrough, exercises, and knowledge check](learning/phase-03.4-internal-transfers.md) available. Learner evidence pending. |
-| 3.5–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [3.5 — Database concurrency](phases/3.5.md) | OpenSpec planning. Implementation pending. | Preview in the change design. Learner evidence pending. |
+| 3.6–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+
+## OpenSpec adoption verification
+
+Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Its implementation tasks are pending design approval. Archive and spec merge were exercised on a disposable change during evaluation. FinOps has an empty main spec catalog until its first reviewed archive.
 
 ## Phase 3.4 verification
 
@@ -111,4 +116,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-Review [Phase 3.5 — Database concurrency](phases/3.5.md) when requested. Start with the established Account and Ledger lock order and bounded whole-transaction retry after PostgreSQL aborts.
+Review the [Phase 3.5 OpenSpec design](../openspec/changes/phase-3-5-database-concurrency/design.md). Request implementation separately after approving the design.

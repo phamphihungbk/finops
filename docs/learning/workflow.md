@@ -1,6 +1,6 @@
 # Learning workflow
 
-1. Read agent instructions, requirements, architecture, invariants, applicable ADRs, progress, and the current specification. Inspect the existing code.
+1. Read agent instructions, requirements, architecture, invariants, applicable ADRs, progress, and the current specification. For new changes, use the [OpenSpec workflow](../openspec-workflow.md) and inspect its linked proposal, design, and acceptance scenarios. Inspect the existing code.
 2. Preview what the phase teaches and why it matters. Identify Kotlin/JVM, Spring, and financial-domain concepts. Compare the behavior with another backend ecosystem when it explains a practical difference.
 3. Present a design with requirements, invariants, alternatives, trade-offs, failure scenarios, and tests. Present critical financial and concurrency decisions before coding. Wait at explicit human approval gates.
 4. Implement the requested phase and run applicable checks. Report exact commands, outcomes, and blockers. Preserve phase milestones and expose sensitive operations only after their prerequisites pass.

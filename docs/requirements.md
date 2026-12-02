@@ -26,7 +26,7 @@ FinOps models banking operations using synthetic customers and money. The projec
 
 - Keep authoritative financial records in PostgreSQL. Use Flyway, jOOQ, HikariCP, and synchronous JDBC inside transactions. Verify important schema rules and query plans.
 - Use structured logging, correlation, health, readiness, liveness, Micrometer, Prometheus, Grafana, and OpenTelemetry as phases require. Track outcomes, provider latency, pool usage, consumer lag, outbox backlog and failures, reconciliation mismatches, retries, and deadlocks.
-- Run behavior tests with JUnit 5. Use MockK where a real collaborator adds no value, Kotest for properties, and Testcontainers for integration semantics. Coordinate concurrency tests with synchronization primitives. Enforce module boundaries with Spring Modulith.
+- Run behavior tests with JUnit 5. Use test doubles where a real collaborator adds no value. Use Kotest for properties and Testcontainers for integration semantics. Coordinate concurrency tests with synchronization primitives. Enforce module boundaries with Spring Modulith.
 - Use Docker Compose locally, GitHub Actions for checks, and k6, JFR, JDK diagnostics, and supported async-profiler for reproducible experiments. Performance results include workload, environment, throughput, and P50/P95/P99 latencies.
 
 ## Scope limits
@@ -39,4 +39,4 @@ Customers create pending EUR accounts and retrieve or page through their own acc
 
 ## Phase 3.2 ledger rules
 
-A trusted synthetic funding command posts a balanced EUR journal for an active account. It reuses the customer's single liability ledger account. PostgreSQL prevents duplicate source references, unbalanced commits, and ordinary writes to sealed history. Customer accounts gain financial history through journal postings. Customer balance projections and transaction endpoints remain later deliverables.
+A trusted synthetic funding command posts a balanced EUR journal for an active account. It reuses the customer's single liability ledger account. PostgreSQL prevents duplicate source references, unbalanced commits, and ordinary writes to sealed history. Customer accounts gain financial history through journal postings. Phase 3.3 implemented booked balance projections. Phase 3.4 delivered the transfer contract in the test profile. Transfer HTTP activation follows the roadmap gates.

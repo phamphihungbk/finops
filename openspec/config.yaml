@@ -1,0 +1,39 @@
+schema: spec-driven
+
+context: |
+  FinOps is a simulated financial platform. Read AGENTS.md first. Resolve project
+  context from docs/requirements.md, docs/architecture.md, docs/financial-invariants.md,
+  docs/coding-guidelines.md, applicable docs/adr/, docs/roadmap.md, the requested phase,
+  and docs/implementation-progress.md. See docs/openspec-workflow.md for artifact ownership.
+  The current stack uses Kotlin 2.1.21 on Java 21, Spring Boot 3.5.16, and PostgreSQL 17.12
+  with jOOQ, Flyway, and Spring Modulith. See gradle/libs.versions.toml, gradle/postgres.env,
+  and build.gradle.kts for version authority. This is a package-by-feature modular monolith
+  with Cash App Misk-inspired Kotlin conventions.
+  Use owner or role authorization, synthetic data, environment-managed secrets, and sanitized
+  logs. Keep financial HTTP activation behind its roadmap gates. Verify with JUnit 5, Kotest
+  properties, PostgreSQL Testcontainers, Spring Modulith, ktlint, and Detekt as applicable.
+  Use transaction-bound JDBC and preserve applied Flyway migrations.
+
+rules:
+  proposal:
+    - Identify the roadmap slice, current evidence, scope, and affected invariants.
+    - Flag significant changes for explicit design approval under AGENTS.md.
+  specs:
+    - Specify changed behavior with observable WHEN and THEN scenarios. Reference cross-cutting invariants.
+    - Cover relevant failure and concurrency outcomes in addition to the successful path.
+  design:
+    - Explain exact money, balanced immutable postings, Ledger authority, and transactional projections wherever affected.
+    - Describe transaction ownership, isolation, lock order, rollback, duplicate-effect prevention, authorization, boundaries, and alternatives where relevant.
+    - Record verification strategy, limitations, and the proposed ADR changes. Keep unapproved decisions marked as proposed.
+  tasks:
+    - Map acceptance scenarios to checks. Use real PostgreSQL and explicit synchronization for concurrency tests.
+    - Include actual verification evidence, ADR and progress updates, and significant-phase learning deliverables.
+
+operations:
+  apply:
+    guidance:
+      - Follow the explicit approval gate in AGENTS.md before modifying implementation. Artifact completion does not record approval.
+  archive:
+    guidance:
+      - For significant changes, require completed verification and explicit human review before syncing main specs or archiving.
+      - Confirm affected ADRs, phase links, and implementation evidence agree with the verified spec. Track learning independently.

@@ -38,3 +38,7 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 | Provider status authority, reconciliation resolution process, and daily limit window and reversal treatment | 5.5 and 6.1–6.2 |
 
 The project uses these defaults to plan tests and interfaces. Resolve open items before implementing the behavior they govern.
+
+## Account closure prerequisite
+
+Phase 2 exposes only activation, blocking, and unblocking. The account table rejects `CLOSED` until the closing operation can verify zero booked balance, zero reserved funds, no unresolved payments, and no outstanding financial obligations against authoritative records. The future closing transaction must coordinate those checks with new financial operations. The account module's eligibility query is a snapshot and cannot authorize a financial write by itself. See [ADR 0005](adr/0005-account-lifecycle-and-access.md).

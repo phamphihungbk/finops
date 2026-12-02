@@ -40,6 +40,8 @@ dependencies {
   implementation(libs.spring.boot.web)
   implementation(libs.spring.boot.actuator)
   implementation(libs.spring.boot.jooq)
+  implementation(libs.spring.boot.resource.server)
+  implementation(libs.spring.boot.validation)
   implementation(libs.kotlin.reflect)
   implementation(libs.jackson.kotlin)
   implementation(libs.flyway.core)

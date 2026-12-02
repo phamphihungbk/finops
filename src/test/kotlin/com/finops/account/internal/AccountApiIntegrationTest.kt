@@ -1,0 +1,183 @@
+package com.finops.account.internal
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.finops.PostgresTestConfiguration
+import com.nimbusds.jose.jwk.source.ImmutableSecret
+import com.nimbusds.jose.proc.SecurityContext
+import java.time.Instant
+import java.util.Base64
+import java.util.UUID
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.client.TestRestTemplate
+import org.springframework.context.annotation.Import
+import org.springframework.http.HttpEntity
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm
+import org.springframework.security.oauth2.jwt.JwsHeader
+import org.springframework.security.oauth2.jwt.JwtClaimsSet
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import org.springframework.test.context.ActiveProfiles
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+@Import(PostgresTestConfiguration::class)
+class AccountApiIntegrationTest @Autowired constructor(
+  private val http: TestRestTemplate,
+  @Value("\${finops.auth.local-key}") encodedKey: String,
+) {
+  private val encoder = NimbusJwtEncoder(ImmutableSecret<SecurityContext>(Base64.getDecoder().decode(encodedKey)))
+  private val root = "/api/v1/accounts"
+  private val owner = UUID.randomUUID().toString()
+  private val customer = token(owner)
+  private val other = token(UUID.randomUUID().toString())
+  private val admin = token("account-operator", scope = "accounts:admin")
+
+  @Test
+  fun `create derives ownership from the token and owner can retrieve the account`() {
+    val result = request(HttpMethod.POST, root, customer, """{"currency":"EUR","customerId":"${UUID.randomUUID()}"}""")
+    assertThat(result.statusCode).isEqualTo(HttpStatus.CREATED)
+    val body = requireNotNull(result.body)
+    val path = "$root/${body.path("id").asText()}"
+    assertThat(result.headers.location?.path).isEqualTo(path)
+    assertThat(body.path("customerId").asText()).isEqualTo(owner)
+    assertThat(body.path("status").asText()).isEqualTo("PENDING")
+    assertThat(body.path("currency").asText()).isEqualTo("EUR")
+    assertThat(Instant.parse(body.path("createdAt").asText())).isEqualTo(Instant.parse(body.path("updatedAt").asText()))
+    assertThat(request(HttpMethod.GET, path, customer).body).isEqualTo(body)
+  }
+
+  @Test
+  fun `list returns only owned accounts and reports the next page`() {
+    val first = openAccount()
+    val second = openAccount()
+    assertThat(request(HttpMethod.POST, root, other, """{"currency":"EUR"}""").statusCode).isEqualTo(HttpStatus.CREATED)
+
+    val page = requireNotNull(request(HttpMethod.GET, "$root?limit=1", customer).body)
+    val next = requireNotNull(request(HttpMethod.GET, "$root?limit=1&offset=1", customer).body)
+    assertThat(page.path("items").map { it.path("id").asText() }).containsExactly(second.substringAfterLast('/'))
+    assertThat(next.path("items").map { it.path("id").asText() }).containsExactly(first.substringAfterLast('/'))
+    assertThat(page.path("hasMore").asBoolean()).isTrue()
+    assertThat(next.path("hasMore").asBoolean()).isFalse()
+  }
+
+  @Test
+  fun `other owners see the same response as a missing account`() {
+    val path = openAccount()
+    val hidden = request(HttpMethod.GET, path, other)
+    val missing = request(HttpMethod.GET, "$root/${UUID.randomUUID()}", other)
+    assertProblem(hidden, HttpStatus.NOT_FOUND, "account-not-found")
+    assertProblem(missing, HttpStatus.NOT_FOUND, "account-not-found")
+    assertThat(hidden.body?.path("detail")).isEqualTo(missing.body?.path("detail"))
+  }
+
+  @Test
+  fun `admin alone can activate block and unblock and closure is disabled`() {
+    val path = openAccount()
+    assertProblem(request(HttpMethod.POST, "$path/activate", customer), HttpStatus.FORBIDDEN, "access-denied")
+    assertProblem(
+      request(HttpMethod.POST, "$path/block", admin),
+      HttpStatus.CONFLICT,
+      "invalid-account-transition",
+    )
+    assertState(request(HttpMethod.POST, "$path/activate", admin), "ACTIVE")
+    assertState(request(HttpMethod.POST, "$path/block", admin), "BLOCKED")
+    assertProblem(request(HttpMethod.POST, "$path/unblock", customer), HttpStatus.FORBIDDEN, "access-denied")
+    assertState(request(HttpMethod.POST, "$path/unblock", admin), "ACTIVE")
+    assertProblem(request(HttpMethod.POST, "$path/close", admin), HttpStatus.FORBIDDEN, "access-denied")
+    assertProblem(request(HttpMethod.GET, path, admin), HttpStatus.FORBIDDEN, "access-denied")
+    assertState(request(HttpMethod.GET, path, customer), "ACTIVE")
+  }
+
+  @Test
+  fun `bearer verification rejects missing expired invalid and wrong audience tokens`() {
+    val invalidSignature = customer.substringBeforeLast('.') + ".AAAA"
+    val invalidTokens = listOf(
+      null,
+      "broken",
+      invalidSignature,
+      token(owner, audience = "other"),
+      token(owner, secondsToExpiry = -120),
+    )
+    for (invalid in invalidTokens) {
+      val response = request(HttpMethod.GET, root, invalid)
+      assertProblem(response, HttpStatus.UNAUTHORIZED, "authentication-required")
+      assertThat(response.headers.getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer")
+    }
+    assertProblem(request(HttpMethod.GET, root, token("not-a-uuid")), HttpStatus.FORBIDDEN, "access-denied")
+  }
+
+  @Test
+  fun `invalid inputs and unsupported currencies use safe problem responses`() {
+    for (body in listOf("{}", "{", """{"currency":"eur"}""", """{"currency":""}""")) {
+      assertProblem(request(HttpMethod.POST, root, customer, body), HttpStatus.BAD_REQUEST, "invalid-request")
+    }
+    assertProblem(
+      request(HttpMethod.POST, root, customer, """{"currency":"USD"}"""),
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      "unsupported-currency",
+    )
+    for (path in listOf("$root/not-a-uuid", "$root?limit=101", "$root?offset=-1")) {
+      assertProblem(request(HttpMethod.GET, path, customer), HttpStatus.BAD_REQUEST, "invalid-request")
+    }
+  }
+
+  private fun openAccount(): String {
+    val response = request(HttpMethod.POST, root, customer, """{"currency":"EUR"}""")
+    assertThat(response.statusCode).isEqualTo(HttpStatus.CREATED)
+    return requireNotNull(response.headers.location).path
+  }
+
+  private fun assertState(response: ResponseEntity<JsonNode>, state: String) {
+    assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
+    assertThat(response.body?.path("status")?.asText()).isEqualTo(state)
+  }
+
+  private fun assertProblem(response: ResponseEntity<JsonNode>, status: HttpStatus, code: String) {
+    assertThat(response.statusCode).isEqualTo(status)
+    assertThat(response.headers.contentType).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON)
+    assertThat(response.body?.path("status")?.asInt()).isEqualTo(status.value())
+    assertThat(response.body?.path("type")?.asText()).isEqualTo("urn:finops:problem:$code")
+    assertThat(response.body?.path("detail")?.asText()).isNotBlank()
+  }
+
+  private fun request(
+    method: HttpMethod,
+    path: String,
+    token: String?,
+    body: String? = null,
+  ): ResponseEntity<JsonNode> {
+    val headers = HttpHeaders().apply {
+      if (token != null) setBearerAuth(token)
+      if (body != null) contentType = MediaType.APPLICATION_JSON
+    }
+    return http.exchange(path, method, HttpEntity(body, headers), JsonNode::class.java)
+  }
+
+  private fun token(
+    subject: String,
+    scope: String = "accounts:customer",
+    audience: String = "finops",
+    secondsToExpiry: Long = 120,
+  ): String {
+    val now = Instant.now()
+    val claims = JwtClaimsSet.builder()
+      .issuer("urn:finops:local")
+      .subject(subject)
+      .audience(listOf(audience))
+      .issuedAt(now.minusSeconds(180))
+      .expiresAt(now.plusSeconds(secondsToExpiry))
+      .claim("scope", scope)
+      .build()
+    val header = JwsHeader.with(MacAlgorithm.HS256).build()
+    return encoder.encode(JwtEncoderParameters.from(header, claims)).tokenValue
+  }
+}

@@ -32,3 +32,7 @@ FinOps models banking operations using synthetic customers and money. The projec
 ## Scope limits
 
 Real funds, live providers, regulatory certification, cryptocurrency, FX trading, lending, credit scoring, complex fraud detection, user interfaces, microservices, and Kubernetes are outside project scope.
+
+## Phase 2 account rules
+
+Customers create pending EUR accounts and retrieve or page through their own accounts. Only administrators can activate a pending account, block an active account, or unblock a blocked account. Active accounts pass the account-status portion of eligibility. Closure requires authoritative evidence of zero booked balance, zero reservations, no unresolved payments, and no outstanding obligations.

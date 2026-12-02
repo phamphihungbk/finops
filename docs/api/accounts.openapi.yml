@@ -1,0 +1,246 @@
+openapi: 3.1.0
+info:
+  title: FinOps Account API
+  version: 1.0.0
+  description: The customer scope requires a UUID subject. Lifecycle actions require the admin scope.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/accounts:
+    post:
+      operationId: createAccount
+      summary: Create a pending account for the authenticated customer
+      description: Requires accounts:customer. The bearer subject determines ownership.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currency]
+              properties:
+                currency:
+                  type: string
+                  pattern: '^[A-Z]{3}$'
+                  description: EUR is the supported currency.
+                  example: EUR
+      responses:
+        '201':
+          description: Account created.
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: The currency code is syntactically valid but unsupported.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listAccounts
+      summary: List accounts for the authenticated customer
+      description: Requires accounts:customer. Sort order is creation time descending, then ID descending.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 10000
+            default: 0
+      responses:
+        '200':
+          description: A page of customer accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/accounts/{accountId}:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    get:
+      operationId: getAccount
+      summary: Retrieve a customer-owned account
+      description: Requires accounts:customer.
+      responses:
+        '200':
+          $ref: '#/components/responses/Account'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/accounts/{accountId}/activate:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: activateAccount
+      summary: Activate a pending account
+      description: Requires accounts:admin.
+      responses: &lifecycleResponses
+        '200':
+          $ref: '#/components/responses/Account'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The current state does not allow the transition.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/accounts/{accountId}/block:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: blockAccount
+      summary: Block an active account
+      description: Requires accounts:admin.
+      responses: *lifecycleResponses
+  /api/v1/accounts/{accountId}/unblock:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    post:
+      operationId: unblockAccount
+      summary: Unblock a blocked account
+      description: Requires accounts:admin.
+      responses: *lifecycleResponses
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Account:
+      description: Account representation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Account'
+    InvalidRequest:
+      description: Invalid JSON, identifier or pagination parameters.
+      content: &problemContent
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthenticated:
+      description: A valid bearer token is required.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+      content: *problemContent
+    Forbidden:
+      description: The caller lacks the required scope or customer identity.
+      content: *problemContent
+    NotFound:
+      description: The account is missing or it is not visible to this customer.
+      content: *problemContent
+    InternalError:
+      description: The operation could not complete.
+      content: *problemContent
+  schemas:
+    Account:
+      type: object
+      required: [id, customerId, currency, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        currency:
+          type: string
+          enum: [EUR]
+        status:
+          type: string
+          enum: [PENDING, ACTIVE, BLOCKED]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AccountPage:
+      type: object
+      required: [items, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Account'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    Problem:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: urn:finops:problem:invalid-request
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference

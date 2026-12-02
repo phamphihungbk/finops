@@ -1,6 +1,6 @@
 # FinOps
 
-FinOps is a simulated banking backend and a hands-on Kotlin/JVM and Spring learning project. Phase 1 provides the application, PostgreSQL, and build foundation.
+FinOps is a simulated banking backend and a hands-on Kotlin/JVM and Spring learning project. Phase 2 provides authenticated account creation, owner reads, and administrative lifecycle actions.
 
 ## Prerequisites
 
@@ -14,6 +14,7 @@ From the repository root, start PostgreSQL and wait for its health check.
 ```sh
 docker compose --env-file gradle/postgres.env up -d --wait
 docker compose --env-file gradle/postgres.env ps
+export FINOPS_LOCAL_AUTH_KEY="$(openssl rand -base64 32)"
 ./gradlew bootRun --args='--spring.profiles.active=local'
 ```
 
@@ -27,6 +28,22 @@ docker compose --env-file gradle/postgres.env down
 ```
 
 Compose binds PostgreSQL to localhost and preserves data on `down`. Change `FINOPS_DB_PORT` when starting Compose if port 5432 is occupied. Set `FINOPS_DB_URL` to the matching JDBC URL when starting the application. Outside the local profile, supply `FINOPS_DB_URL`, `FINOPS_DB_USER`, and `FINOPS_DB_PASSWORD`. Set `FINOPS_DB_POOL_SIZE` to tune the HikariCP maximum. The local profile and Compose defaults use development credentials.
+
+## Account API
+
+Keep the same local signing key in the terminal that makes requests. The local profile listens on loopback. Python 3 is used only to mint synthetic five-minute tokens for this profile.
+
+```sh
+customer_token=$(python3 scripts/local-account-token.py customer 00000000-0000-4000-8000-000000000001)
+admin_token=$(python3 scripts/local-account-token.py admin 00000000-0000-4000-8000-000000000002)
+curl -i http://127.0.0.1:8080/api/v1/accounts \
+  -H "Authorization: Bearer $customer_token" \
+  -H 'Content-Type: application/json' --data '{"currency":"EUR"}'
+curl -fsS http://127.0.0.1:8080/api/v1/accounts \
+  -H "Authorization: Bearer $customer_token"
+```
+
+Use the returned `Location` and the admin token to activate the account with `POST {Location}/activate`. Admins can also block and unblock accounts. The [OpenAPI contract](docs/api/accounts.openapi.yml) covers roles, pagination and errors. Closure awaits financial checks. Outside local and test, supply `FINOPS_AUTH_ISSUER_URI` and `FINOPS_AUTH_AUDIENCE` for a trusted issuer that grants the documented scopes. Use TLS and keep the local signing key out of shared systems.
 
 ## Verify
 
@@ -43,4 +60,4 @@ Use `./gradlew ktlintFormat` to apply Kotlin formatting. Generated Java is writt
 
 Delegate IDE builds and tests to Gradle so the generator and test image configuration run through the same task graph.
 
-See the [foundation walkthrough and exercises](docs/learning/phase-01-foundation.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [verification record](docs/implementation-progress.md).
+See the [account walkthrough and exercises](docs/learning/phase-02-account.md), [foundation walkthrough and exercises](docs/learning/phase-01-foundation.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [verification record](docs/implementation-progress.md).

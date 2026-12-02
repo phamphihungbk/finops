@@ -10,21 +10,16 @@ import org.jooq.DSLContext
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.web.client.TestRestTemplate
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection
-import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.http.HttpStatus
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.support.TransactionTemplate
-import org.testcontainers.containers.PostgreSQLContainer
-import org.testcontainers.utility.DockerImageName
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-@Import(FoundationIntegrationTest.PostgresConfiguration::class)
+@Import(PostgresTestConfiguration::class)
 class FoundationIntegrationTest @Autowired constructor(
   private val dataSource: DataSource,
   private val flyway: Flyway,
@@ -64,13 +59,5 @@ class FoundationIntegrationTest @Autowired constructor(
       assertThat(response.statusCode).describedAs(path).isEqualTo(HttpStatus.OK)
       assertThat(response.body?.path("status")?.asText()).describedAs(path).isEqualTo("UP")
     }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  class PostgresConfiguration {
-    @Bean
-    @ServiceConnection
-    fun postgres(): PostgreSQLContainer<*> =
-      PostgreSQLContainer<Nothing>(DockerImageName.parse(System.getProperty("finops.postgres.image")))
   }
 }

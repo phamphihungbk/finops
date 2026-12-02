@@ -31,3 +31,15 @@ management:
       group:
         readiness:
           include: readinessState,db
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "!local & !test"
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${FINOPS_AUTH_ISSUER_URI}
+          audiences: ${FINOPS_AUTH_AUDIENCE}

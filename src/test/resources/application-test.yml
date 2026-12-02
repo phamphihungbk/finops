@@ -1,4 +1,8 @@
 spring:
   datasource:
     hikari:
-      maximum-pool-size: 2
+      maximum-pool-size: 4
+
+finops:
+  auth:
+    local-key: Zmlub3BzLXRlc3Qtb25seS1zaWduaW5nLWtleS0wMDA=

@@ -38,3 +38,9 @@ See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) for the transact
 The `com.finops` application starts Spring MVC and exposes Actuator health. Readiness includes database connectivity. Liveness observes application state. Runtime HikariCP, Flyway, and jOOQ are wired by Spring Boot using the configured PostgreSQL DataSource. Flyway initializes the `finops` schema and records versioned migration history.
 
 The Gradle build generates Java from the same Flyway migrations on a disposable PostgreSQL instance. The generated namespace `com.finopsdb.jooq` sits outside the application module package root. The architecture test runs `ApplicationModules.verify()` against that root. Business packages and their allowed dependencies enter with their features. See [ADR 0004](adr/0004-foundation-build-and-schema-generation.md).
+
+## Phase 2 account module
+
+The account module owns `finops.account`, customer ownership, EUR currency, lifecycle, and a point-in-time eligibility query. The root package exposes typed IDs and `AccountEligibility.isEligible`. HTTP DTOs, domain mutation, and jOOQ access stay in the module's `internal` subpackage. Spring Security wiring stays in `config`. Modulith detects the account module and verifies cross-module dependencies and access to internals.
+
+Customers open pending accounts and read their own rows. Operators activate, block, and unblock accounts through the admin scope. State changes lock one account row and validate the committed state before updating it. Eligibility is a snapshot for callers. Financial writes must recheck account state under the transaction protocol designed for that operation. See [ADR 0005](adr/0005-account-lifecycle-and-access.md) and the [OpenAPI contract](api/accounts.openapi.yml).

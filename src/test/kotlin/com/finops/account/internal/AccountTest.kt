@@ -2,6 +2,7 @@ package com.finops.account.internal
 
 import com.finops.account.AccountId
 import com.finops.account.CustomerId
+import com.finops.shared.Currency
 import java.time.Instant
 import java.util.UUID
 import org.assertj.core.api.Assertions.assertThat
@@ -15,16 +16,22 @@ class AccountTest {
 
   @Test
   fun `new accounts retain owner and EUR currency and start pending`() {
-    val account = Account.open(id, customer, AccountCurrency.EUR, createdAt)
+    val account = Account.open(id, customer, Currency.EUR, createdAt)
 
     assertThat(account.id).isEqualTo(id)
     assertThat(account.customerId).isEqualTo(customer)
-    assertThat(account.currency).isEqualTo(AccountCurrency.EUR)
-    assertThat(AccountCurrency.entries.map { it.name }).containsExactly("EUR")
+    assertThat(account.currency).isEqualTo(Currency.EUR)
     assertThat(account.status).isEqualTo(AccountStatus.PENDING)
     assertThat(account.createdAt).isEqualTo(createdAt)
     assertThat(account.updatedAt).isEqualTo(createdAt)
     assertThat(account.isEligible).isFalse()
+  }
+
+  @Test
+  fun `money denominations outside EUR cannot open customer accounts`() {
+    for (currency in listOf(Currency.JPY, Currency.KWD)) {
+      assertThatIllegalArgumentException().isThrownBy { Account.open(id, customer, currency, createdAt) }
+    }
   }
 
   @Test
@@ -35,7 +42,7 @@ class AccountTest {
       (AccountStatus.BLOCKED to AccountAction.UNBLOCK) to AccountStatus.ACTIVE,
     )
     for (status in AccountStatus.entries) {
-      val account = Account.restore(id, customer, AccountCurrency.EUR, status, createdAt, createdAt)
+      val account = Account.restore(id, customer, Currency.EUR, status, createdAt, createdAt)
       for (action in AccountAction.entries) {
         val updated = account.transition(action, createdAt.plusSeconds(1))
         assertThat(updated?.status).describedAs("$status with $action").isEqualTo(allowed[status to action])
@@ -48,10 +55,10 @@ class AccountTest {
   @Test
   fun `modification time cannot precede creation or move backwards`() {
     assertThatIllegalArgumentException().isThrownBy {
-      Account.restore(id, customer, AccountCurrency.EUR, AccountStatus.PENDING, createdAt, createdAt.minusSeconds(1))
+      Account.restore(id, customer, Currency.EUR, AccountStatus.PENDING, createdAt, createdAt.minusSeconds(1))
     }
 
-    val pending = Account.open(id, customer, AccountCurrency.EUR, createdAt)
+    val pending = Account.open(id, customer, Currency.EUR, createdAt)
     val activated = requireNotNull(pending.transition(AccountAction.ACTIVATE, createdAt.minusSeconds(1)))
     assertThat(activated.updatedAt).isEqualTo(createdAt)
     assertThat(pending.status).isEqualTo(AccountStatus.PENDING)

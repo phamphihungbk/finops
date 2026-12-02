@@ -2,6 +2,7 @@ package com.finops.account.internal
 
 import com.finops.account.AccountId
 import com.finops.account.CustomerId
+import com.finops.shared.Currency
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -57,9 +58,10 @@ internal class AccountController(private val accounts: AccountService) {
     @AuthenticationPrincipal principal: Jwt,
     @Valid @RequestBody request: CreateAccountRequest,
   ): ResponseEntity<AccountResponse> {
-    val currency = AccountCurrency.entries.firstOrNull { it.name == request.currency }
-      ?: throw AccountRequestException(HttpStatus.UNPROCESSABLE_ENTITY, "unsupported-currency")
-    val account = accounts.open(principal.customerId(), currency)
+    if (request.currency != Currency.EUR.code) {
+      throw AccountRequestException(HttpStatus.UNPROCESSABLE_ENTITY, "unsupported-currency")
+    }
+    val account = accounts.open(principal.customerId(), Currency.EUR)
     return ResponseEntity.created(URI.create("$ACCOUNTS_PATH/${account.id.value}")).body(account.toResponse())
   }
 
@@ -106,7 +108,7 @@ internal class AccountController(private val accounts: AccountService) {
   private fun Account.toResponse() = AccountResponse(
     id.value,
     customerId.value,
-    currency.name,
+    currency.code,
     status.name,
     createdAt,
     updatedAt,

@@ -6,6 +6,7 @@ spring-modulith = "1.4.14"
 ktlint-engine = "1.7.1"
 ktlint-gradle = "13.1.0"
 detekt = "1.23.8"
+kotest = "5.9.1"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
@@ -25,6 +26,8 @@ flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 postgresql = { module = "org.postgresql:postgresql" }
 testcontainers-postgresql = { module = "org.testcontainers:postgresql" }
 jooq-codegen = { module = "org.jooq:jooq-codegen" }
+kotest-property = { module = "io.kotest:kotest-property-jvm", version.ref = "kotest" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple" }
 

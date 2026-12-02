@@ -4,8 +4,8 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 
 ## Initial working assumptions
 
-- Start with EUR, precision of two decimal places, and same-currency operations. Each customer account has one currency. No overdraft is allowed on customer accounts.
-- Represent money as checked Kotlin `Long` minor units and PostgreSQL `bigint`. Parse API decimal strings exactly, reject fractional minor units and overflow, and serialize a canonical fixed-scale amount with its currency. Reject cross-currency arithmetic and require positive command and posting amounts. See [ADR 0002](adr/0002-money-and-ledger.md).
+- Customer accounts are EUR-only and financial arithmetic is same-currency. No overdraft is allowed on customer accounts.
+- Money supports EUR (2 decimal places), JPY (0), and KWD (3), with signed minor units from `-Long.MAX_VALUE` to `Long.MAX_VALUE`. Parse decimal strings exactly, reject fractional minor units and overflow, and serialize fixed-scale decimal strings. Positive transfer and posting magnitudes are separate business rules. Future rows store `BIGINT` plus a currency code. See [ADR 0006](adr/0006-money-representation.md).
 - Treat customer deposits as credit-normal liabilities on FinOps' books. The ledger owns journal accounts. Customer liability accounts reference customer accounts. System accounts belong to the simulation. Debit-normal assets increase on debit. Credit-normal liabilities and equity increase on credit.
 - Fund accounts with authorized synthetic entries that debit a simulation cash asset and credit a customer liability. Internal transfer debits the sender liability and credits the recipient liability. An outbound payment settlement debits the customer liability and credits a simulation cash or clearing asset according to the final settlement chart.
 - Posted journal entries are authoritative for booked balance. Store a transactionally updated projection for reads and authorization. Active reservation records are authoritative for holds. Available balance equals booked balance less active holds.
@@ -29,7 +29,7 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 
 | Decision | Resolve in |
 | --- | --- |
-| Whether to extend beyond EUR, monetary API limits, ledger and aggregate overflow policy | 3.1 |
+| Operation-specific amount limits and ledger aggregate enforcement using the approved Money bounds | 3.2 and later write phases |
 | Final chart of accounts, synthetic funding authority and reference, and PostgreSQL posting privileges and locks | 3.2 |
 | Projection rebuild procedure and exact account lifecycle locking protocol | 3.3–3.5 |
 | Idempotency retention, replay policy for business rejections, and versioned fingerprints | 3.6 |

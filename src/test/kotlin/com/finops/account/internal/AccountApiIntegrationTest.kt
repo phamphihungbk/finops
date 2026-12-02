@@ -120,11 +120,13 @@ class AccountApiIntegrationTest @Autowired constructor(
     for (body in listOf("{}", "{", """{"currency":"eur"}""", """{"currency":""}""")) {
       assertProblem(request(HttpMethod.POST, root, customer, body), HttpStatus.BAD_REQUEST, "invalid-request")
     }
-    assertProblem(
-      request(HttpMethod.POST, root, customer, """{"currency":"USD"}"""),
-      HttpStatus.UNPROCESSABLE_ENTITY,
-      "unsupported-currency",
-    )
+    for (code in listOf("USD", "JPY", "KWD")) {
+      assertProblem(
+        request(HttpMethod.POST, root, customer, """{"currency":"$code"}"""),
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        "unsupported-currency",
+      )
+    }
     for (path in listOf("$root/not-a-uuid", "$root?limit=101", "$root?offset=-1")) {
       assertProblem(request(HttpMethod.GET, path, customer), HttpStatus.BAD_REQUEST, "invalid-request")
     }

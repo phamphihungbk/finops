@@ -2,14 +2,28 @@
 
 ## Current phase
 
-Phase 2 account management is implementation-complete. Phase 3.1 awaits an explicit request.
+Phase 3.1 Money and Currency is implementation-complete. Phase 3.2 awaits an explicit request.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
 | [0 — Planning](phases/0.md) | Complete | [Exercises and knowledge check](learning/0.md) available. Learner evidence pending. |
 | [1 — Foundation](phases/1.md) | Complete | [Walkthrough, exercises, and knowledge check](learning/phase-01-foundation.md) available. Learner evidence pending. |
 | [2 — Account management](phases/2.md) | Complete. Closure deferred. | [Walkthrough, exercises, and knowledge check](learning/phase-02-account.md) available. Learner evidence pending. |
-| 3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [3.1 — Money and currency](phases/3.1.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.1-money-and-currency.md) available. Learner evidence pending. |
+| 3.2–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+
+## Phase 3.1 verification
+
+Verified on Java 21 with OrbStack PostgreSQL containers.
+
+| Check | Observed result |
+| --- | --- |
+| `./gradlew --no-daemon clean build` | Successful. Kotlin and Java compiled. ktlint, Detekt, and all 32 JUnit tests passed without skips. |
+| Money and JSON | Eight domain tests, two Kotest property tests under JUnit 5, and three Jackson tests passed. Properties exercise all three scales. |
+| Account and architecture | Account domain, HTTP, and PostgreSQL tests passed, including rejection of JPY and KWD account creation. Modulith detected the shared module and verified its public types and internal adapter. |
+| PostgreSQL and jOOQ | Flyway V1 and V2 applied to disposable PostgreSQL and jOOQ generated the Account types during the clean build. The migrations and Account OpenAPI contract have no changes. Future Money storage is specified in the ADR. |
+| JVM and packaging | `javap` confirmed a primitive minor-unit field, final value fields, and a private primary constructor. The application JAR contains neither Kotest nor the test coroutine bridge. |
+| Documentation | Local links, seven exercises, and 14 knowledge questions checked. |
 
 ## Phase 2 verification
 
@@ -45,10 +59,11 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 - [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) defines local transaction and external delivery boundaries.
 - [ADR 0004](adr/0004-foundation-build-and-schema-generation.md) records the Java 21 stack, Spring Boot support trade-off, digest-pinned PostgreSQL, and isolated generation from Flyway migrations.
 - Source builds require Docker for jOOQ generation. Detekt runs source-only rules. Modulith now validates the first business module and checks visibility of its API and adapters.
+- [ADR 0006](adr/0006-money-representation.md) finalizes symmetric minor-unit limits, scales, exact JSON, and future PostgreSQL mapping. Financial write policies and monetary persistence await their implementing phases.
 - [ADR 0005](adr/0005-account-lifecycle-and-access.md) records the account lifecycle, locking, synthetic identity model, and closure prerequisites. Live issuer verification, durable admin auditing, and GitHub-hosted CI are outside the observed verification. Offset pagination can shift under concurrent inserts.
 - The [financial invariants](financial-invariants.md) list open accounting decisions and when to resolve them.
 - Phase 0 started in an empty workspace, verified the Misk revision and six source paths, and validated the complete phase specification inventory. Phase 1 started from clean Git baseline `9e4900b`.
 
 ## Next task
 
-Review [Phase 3.1 — Money and currency](phases/3.1.md) when requested. Resolve monetary amount ranges, scale, and overflow policy before implementing arithmetic.
+Review [Phase 3.2 — Double-entry ledger](phases/3.2.md) when requested. Finalize the chart of accounts, funding authority, and database posting rules using the approved Money bounds.

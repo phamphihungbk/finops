@@ -2,6 +2,7 @@ package com.finops.account.internal
 
 import com.finops.account.AccountId
 import com.finops.account.CustomerId
+import com.finops.shared.Currency
 import com.finopsdb.jooq.Tables.ACCOUNT
 import com.finopsdb.jooq.tables.records.AccountRecord
 import java.time.ZoneOffset
@@ -14,7 +15,7 @@ internal class PostgresAccountRepository(private val db: DSLContext) {
     db.insertInto(ACCOUNT)
       .set(ACCOUNT.ID, account.id.value)
       .set(ACCOUNT.CUSTOMER_ID, account.customerId.value)
-      .set(ACCOUNT.CURRENCY, account.currency.name)
+      .set(ACCOUNT.CURRENCY, account.currency.code)
       .set(ACCOUNT.STATUS, account.status.name)
       .set(ACCOUNT.CREATED_AT, account.createdAt.atOffset(ZoneOffset.UTC))
       .set(ACCOUNT.UPDATED_AT, account.updatedAt.atOffset(ZoneOffset.UTC))
@@ -49,7 +50,7 @@ internal class PostgresAccountRepository(private val db: DSLContext) {
   private fun AccountRecord.toAccount(): Account = Account.restore(
     id = AccountId(checkNotNull(id)),
     customerId = CustomerId(checkNotNull(customerId)),
-    currency = AccountCurrency.valueOf(checkNotNull(currency)),
+    currency = Currency.fromCode(checkNotNull(currency)),
     status = AccountStatus.valueOf(checkNotNull(status)),
     createdAt = checkNotNull(createdAt).toInstant(),
     updatedAt = checkNotNull(updatedAt).toInstant(),

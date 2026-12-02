@@ -2,6 +2,7 @@ package com.finops.account.internal
 
 import com.finops.account.AccountId
 import com.finops.account.CustomerId
+import com.finops.shared.Currency
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -18,7 +19,7 @@ internal sealed interface AccountTransitionResult {
 @Service
 internal class AccountService(private val accounts: PostgresAccountRepository) {
   @Transactional
-  fun open(owner: CustomerId, currency: AccountCurrency): Account {
+  fun open(owner: CustomerId, currency: Currency): Account {
     val account = Account.open(AccountId(UUID.randomUUID()), owner, currency, now())
     accounts.insert(account)
     return account

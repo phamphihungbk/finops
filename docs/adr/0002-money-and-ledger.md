@@ -1,6 +1,6 @@
 # ADR 0002 — Minor units and authoritative journal
 
-Status: Accepted as a Phase 0 baseline. See the [open decisions](../financial-invariants.md#open-decisions-and-deadlines) for Phase 3 review.
+Status: Accepted for journal authority. [ADR 0006](0006-money-representation.md) finalizes the Money representation and bounds.
 
 Use checked integer minor units with an explicit currency and scale. The fixed precision model gives canonical equality and straightforward database checks. It requires explicit range checks and currency-aware parsing. BigDecimal supports varying precision but requires a deliberate equality, scale, and rounding policy, including care at JSON and PostgreSQL boundaries. Evaluate those differences in the Phase 3.1 exercise.
 

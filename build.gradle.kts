@@ -52,6 +52,8 @@ dependencies {
   testImplementation(libs.spring.boot.testcontainers)
   testImplementation(libs.testcontainers.postgresql)
   testImplementation(libs.spring.modulith.core)
+  testImplementation(libs.kotest.property)
+  testImplementation(libs.kotlinx.coroutines.core)
   testRuntimeOnly(libs.junit.launcher)
 
   add(jooqCodegen.implementationConfigurationName, platform(libs.spring.boot.bom))

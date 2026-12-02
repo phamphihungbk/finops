@@ -112,3 +112,5 @@ The [persistence tests](../../src/test/kotlin/com/finops/account/internal/Accoun
 ## Limitations and remaining learning
 
 EUR is the only supported account currency. Offset pagination can shift under concurrent inserts. Local synthetic credentials are for loopback development and tests. External issuer integration and durable admin audit are follow-up work. Phase 2 does not calculate financial eligibility beyond account status. Learner completion awaits demonstrated reasoning or completed exercises. The [progress log](../implementation-progress.md) records implementation evidence separately.
+
+Phase 3.1 moved currency metadata to the shared enum. The account model, API, and database still enforce EUR. See the [Money and Currency guide](phase-03.1-money-and-currency.md).

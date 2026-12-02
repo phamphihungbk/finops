@@ -44,3 +44,7 @@ The Gradle build generates Java from the same Flyway migrations on a disposable 
 The account module owns `finops.account`, customer ownership, EUR currency, lifecycle, and a point-in-time eligibility query. The root package exposes typed IDs and `AccountEligibility.isEligible`. HTTP DTOs, domain mutation, and jOOQ access stay in the module's `internal` subpackage. Spring Security wiring stays in `config`. Modulith detects the account module and verifies cross-module dependencies and access to internals.
 
 Customers open pending accounts and read their own rows. Operators activate, block, and unblock accounts through the admin scope. State changes lock one account row and validate the committed state before updating it. Eligibility is a snapshot for callers. Financial writes must recheck account state under the transaction protocol designed for that operation. See [ADR 0005](adr/0005-account-lifecycle-and-access.md) and the [OpenAPI contract](api/accounts.openapi.yml).
+
+## Phase 3.1 shared monetary model
+
+The shared module exposes `Money` and `Currency` from its root package. The core types have no Spring, Jackson, or persistence dependencies. A module-internal Jackson adapter implements the fixed-scale decimal string contract. Account depends on the shared currency enum and enforces EUR as an account rule. Future persistence maps checked minor units and an explicit currency code. See [ADR 0006](adr/0006-money-representation.md).

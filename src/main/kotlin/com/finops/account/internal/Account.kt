@@ -2,11 +2,8 @@ package com.finops.account.internal
 
 import com.finops.account.AccountId
 import com.finops.account.CustomerId
+import com.finops.shared.Currency
 import java.time.Instant
-
-internal enum class AccountCurrency {
-  EUR,
-}
 
 internal enum class AccountStatus {
   PENDING,
@@ -24,12 +21,13 @@ internal enum class AccountAction(val from: AccountStatus, val to: AccountStatus
 internal class Account private constructor(
   val id: AccountId,
   val customerId: CustomerId,
-  val currency: AccountCurrency,
+  val currency: Currency,
   val status: AccountStatus,
   val createdAt: Instant,
   val updatedAt: Instant,
 ) {
   init {
+    require(currency == Currency.EUR) { "Customer accounts require EUR" }
     require(updatedAt >= createdAt) { "Account modification time precedes creation" }
   }
 
@@ -43,7 +41,7 @@ internal class Account private constructor(
   }
 
   companion object {
-    fun open(id: AccountId, customerId: CustomerId, currency: AccountCurrency, now: Instant): Account =
+    fun open(id: AccountId, customerId: CustomerId, currency: Currency, now: Instant): Account =
       Account(id, customerId, currency, AccountStatus.PENDING, now, now)
 
     // Keep every persisted field explicit at the domain boundary.
@@ -51,7 +49,7 @@ internal class Account private constructor(
     fun restore(
       id: AccountId,
       customerId: CustomerId,
-      currency: AccountCurrency,
+      currency: Currency,
       status: AccountStatus,
       createdAt: Instant,
       updatedAt: Instant,

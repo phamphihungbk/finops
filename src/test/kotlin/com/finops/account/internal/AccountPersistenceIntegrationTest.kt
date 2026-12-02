@@ -4,6 +4,7 @@ import com.finops.PostgresTestConfiguration
 import com.finops.account.AccountEligibility
 import com.finops.account.AccountId
 import com.finops.account.CustomerId
+import com.finops.shared.Currency
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -37,14 +38,14 @@ internal class AccountPersistenceIntegrationTest @Autowired constructor(
     val createdAt = Instant.parse("2026-01-01T10:00:00.123456Z")
     val first = AccountId(UUID(0, 1))
     val second = AccountId(UUID(0, 2))
-    repository.insert(Account.open(first, owner, AccountCurrency.EUR, createdAt))
-    repository.insert(Account.open(second, owner, AccountCurrency.EUR, createdAt))
-    service.open(other, AccountCurrency.EUR)
+    repository.insert(Account.open(first, owner, Currency.EUR, createdAt))
+    repository.insert(Account.open(second, owner, Currency.EUR, createdAt))
+    service.open(other, Currency.EUR)
 
     val persisted = requireNotNull(service.findOwned(first, owner))
     assertThat(persisted.id).isEqualTo(first)
     assertThat(persisted.customerId).isEqualTo(owner)
-    assertThat(persisted.currency).isEqualTo(AccountCurrency.EUR)
+    assertThat(persisted.currency).isEqualTo(Currency.EUR)
     assertThat(persisted.createdAt).isEqualTo(createdAt)
     assertThat(persisted.updatedAt).isEqualTo(createdAt)
     assertThat(service.findOwned(first, other)).isNull()
@@ -54,9 +55,11 @@ internal class AccountPersistenceIntegrationTest @Autowired constructor(
 
   @Test
   fun `database rejects unsupported currency invalid state and reversed timestamps`() {
-    val account = service.open(newCustomer(), AccountCurrency.EUR)
+    val account = service.open(newCustomer(), Currency.EUR)
     for (assignment in listOf(
       "currency = 'USD'",
+      "currency = 'JPY'",
+      "currency = 'KWD'",
       "status = 'CLOSED'",
       "updated_at = created_at - interval '1 second'",
     )) {
@@ -68,7 +71,7 @@ internal class AccountPersistenceIntegrationTest @Autowired constructor(
 
   @Test
   fun `lifecycle results distinguish missing and invalid accounts and update eligibility`() {
-    val account = service.open(newCustomer(), AccountCurrency.EUR)
+    val account = service.open(newCustomer(), Currency.EUR)
     val missing = AccountId(UUID.randomUUID())
     assertThat(service.transition(missing, AccountAction.ACTIVATE)).isEqualTo(AccountTransitionResult.NotFound)
     assertThat(eligibility.isEligible(missing)).isFalse()
@@ -86,7 +89,7 @@ internal class AccountPersistenceIntegrationTest @Autowired constructor(
 
   @Test
   fun `a lifecycle write rolls back with its enclosing Spring transaction`() {
-    val account = service.open(newCustomer(), AccountCurrency.EUR)
+    val account = service.open(newCustomer(), Currency.EUR)
     transactions.executeWithoutResult {
       assertThat(service.transition(account.id, AccountAction.ACTIVATE)).isInstanceOf(
         AccountTransitionResult.Updated::class.java,
@@ -99,7 +102,7 @@ internal class AccountPersistenceIntegrationTest @Autowired constructor(
 
   @Test
   fun `competing activation waits on the row and rechecks committed state`() {
-    val account = service.open(newCustomer(), AccountCurrency.EUR)
+    val account = service.open(newCustomer(), Currency.EUR)
     Executors.newSingleThreadExecutor().use { executor ->
       val locked = CountDownLatch(1)
       val competing = executor.submit<AccountTransitionResult> {

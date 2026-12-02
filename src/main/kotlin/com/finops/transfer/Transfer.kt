@@ -30,8 +30,11 @@ class Transfer internal constructor(
   val status: TransferStatus get() = TransferStatus.COMPLETED
 }
 
+data class TransferCreationResponse(val status: Int, val location: String, val body: String)
+
 sealed interface TransferResult {
-  data class Completed(val transfer: Transfer) : TransferResult
+  data class Completed(val transfer: Transfer, val response: TransferCreationResponse, val replayed: Boolean) :
+    TransferResult
 
   enum class Rejection : TransferResult {
     INVALID_AMOUNT,
@@ -42,7 +45,7 @@ sealed interface TransferResult {
     CURRENCY_MISMATCH,
     INSUFFICIENT_FUNDS,
     BALANCE_LIMIT,
-    DUPLICATE_REFERENCE,
+    IDEMPOTENCY_KEY_MISMATCH,
     CONFLICTING_REFERENCE,
   }
 }

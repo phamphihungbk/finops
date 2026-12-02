@@ -1,7 +1,9 @@
 package com.finops.transfer
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.finops.account.AccountEligibility
 import com.finops.account.AccountId
+import com.finops.account.AccountOwnership
 import com.finops.account.CustomerId
 import com.finops.ledger.LedgerTransfers
 import com.finops.shared.Currency
@@ -22,16 +24,19 @@ class TransferServiceTest {
     val ledger = mock(LedgerTransfers::class.java)
     val transfers = mock(PostgresTransferRepository::class.java)
     val manager = mock(PlatformTransactionManager::class.java)
-    val service = TransferService(accounts, ledger, transfers, manager)
+    val ownership = mock(AccountOwnership::class.java)
+    val service = TransferService(accounts, ledger, transfers, manager, ownership, ObjectMapper())
     val actor = CustomerId(UUID.randomUUID())
     val source = AccountId(UUID.randomUUID())
     val destination = AccountId(UUID.randomUUID())
     val request = TransferCommand(source, destination, Money.of("1", Currency.EUR), UUID.randomUUID())
 
     assertThat(
-      service.execute(actor, request.copy(amount = Money.zero(Currency.EUR))),
+      service.execute(actor, request.copy(amount = Money.zero(Currency.EUR)), UUID.randomUUID()),
     ).isEqualTo(Rejection.INVALID_AMOUNT)
-    assertThat(service.execute(actor, request.copy(destination = source))).isEqualTo(Rejection.SAME_ACCOUNT)
-    verifyNoInteractions(accounts, ledger, transfers, manager)
+    assertThat(
+      service.execute(actor, request.copy(destination = source), UUID.randomUUID()),
+    ).isEqualTo(Rejection.SAME_ACCOUNT)
+    verifyNoInteractions(accounts, ledger, transfers, manager, ownership)
   }
 }

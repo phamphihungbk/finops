@@ -1,15 +1,26 @@
 openapi: 3.1.0
 info:
   title: FinOps internal transfer API
-  version: 1.0.0
-  description: Test-profile contract. Normal profiles deny these routes until the outstanding activation gates are met.
+  version: 1.1.0
+  description: Available in the test profile and explicitly enabled environments. Transfer routes are disabled by default elsewhere.
 security:
   - bearerJwt: []
 paths:
   /api/v1/transfers:
     post:
       operationId: createInternalTransfer
-      description: Requires accounts:customer scope and source account ownership.
+      description: |
+        Requires accounts:customer scope and source account ownership. Committed successes
+        bind the request key for the life of the transfer. Failed attempts, including
+        insufficient funds, leave the key available for a new attempt.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Exactly one UUID per request. Reuse it to recover the original committed response.
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -18,8 +29,13 @@ paths:
               $ref: '#/components/schemas/TransferRequest'
       responses:
         '201':
-          description: The transfer and its balanced journal committed.
+          description: The transfer and its balanced journal committed, or the original success was replayed.
           headers:
+            Idempotency-Replayed:
+              description: Present with value true only on replay.
+              schema:
+                type: string
+                const: 'true'
             Location:
               schema:
                 type: string
@@ -37,7 +53,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The reference is already used by this initiator. The problem code distinguishes duplicate and conflicting requests.
+          description: The idempotency-key-mismatch problem means a committed key was sent with a different request. The conflicting-reference problem means another key was sent with an already committed business reference.
           content:
             application/problem+json:
               schema:
@@ -134,7 +150,7 @@ components:
       bearerFormat: JWT
   responses:
     BadRequest:
-      description: Invalid JSON, identifier, exact decimal string, currency code, or pagination parameter.
+      description: Invalid JSON, identifier, exact decimal string, currency code, pagination parameter, or idempotency header. An absent, repeated, or malformed creation key uses invalid-idempotency-key.
       content:
         application/problem+json:
           schema:

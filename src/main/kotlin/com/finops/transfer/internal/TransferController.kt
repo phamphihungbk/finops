@@ -10,11 +10,12 @@ import com.finops.transfer.TransferId
 import com.finops.transfer.TransferResult
 import com.finops.transfer.TransferResult.Rejection
 import com.finops.transfer.TransferService
+import jakarta.servlet.http.HttpServletRequest
 import java.net.URI
 import java.util.Locale
 import java.util.UUID
 import org.slf4j.LoggerFactory
-import org.springframework.context.annotation.Profile
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.DataAccessException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -34,7 +35,8 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 
-private const val TRANSFERS_PATH = "/api/v1/transfers"
+private const val KEY_HEADER = "Idempotency-Key"
+private val uuidSyntax = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 private const val MAX_LIMIT = 100
 private const val MAX_OFFSET = 10_000
 
@@ -57,26 +59,43 @@ internal data class TransferRequest(
 }
 
 @RestController
-@Profile("test")
+@ConditionalOnProperty(name = ["finops.transfers.enabled"], havingValue = "true")
 internal class TransferController(private val transfers: TransferService, private val queries: TransferQueries) {
   private val log = LoggerFactory.getLogger(javaClass)
 
   @PostMapping(TRANSFERS_PATH)
-  fun post(@AuthenticationPrincipal principal: Jwt, @RequestBody request: TransferRequest): ResponseEntity<*> {
+  fun post(
+    @AuthenticationPrincipal principal: Jwt,
+    @RequestBody request: TransferRequest,
+    servletRequest: HttpServletRequest,
+  ): ResponseEntity<*> {
     val actor = principal.customer()
+    val key = servletRequest.getHeaders(KEY_HEADER).toList().singleOrNull()
+      ?.takeIf(uuidSyntax::matches)?.let(UUID::fromString)
+      ?: return problem(
+        HttpStatus.BAD_REQUEST,
+        "invalid-idempotency-key",
+        "Exactly one UUID Idempotency-Key is required.",
+      )
     val command = try {
       request.toCommand()
     } catch (_: IllegalArgumentException) {
       null
     } catch (_: ArithmeticException) {
       null
-    } ?: return invalidRequest()
-    return when (val result = transfers.execute(actor, command)) {
-      is TransferResult.Completed -> ResponseEntity.created(URI.create("$TRANSFERS_PATH/${result.transfer.id.value}"))
-        .body(result.transfer.response(command.source, command.destination, command.reference))
+    }
+    return when (val result = command?.let { transfers.execute(actor, it, key) }) {
+      null -> invalidRequest()
+      is TransferResult.Completed -> completed(result)
       is Rejection -> rejected(result)
     }
   }
+
+  private fun completed(result: TransferResult.Completed): ResponseEntity<String> =
+    ResponseEntity.status(result.response.status).location(URI.create(result.response.location))
+      .contentType(MediaType.APPLICATION_JSON)
+      .apply { if (result.replayed) header("Idempotency-Replayed", "true") }
+      .body(result.response.body)
 
   @GetMapping("$TRANSFERS_PATH/{transferId}")
   fun detail(@AuthenticationPrincipal principal: Jwt, @PathVariable transferId: UUID): ResponseEntity<*> =
@@ -121,13 +140,14 @@ internal class TransferController(private val transfers: TransferService, privat
   private fun rejected(reason: Rejection): ResponseEntity<ProblemDetail> {
     val status = when (reason) {
       Rejection.SOURCE_NOT_FOUND -> HttpStatus.NOT_FOUND
-      Rejection.DUPLICATE_REFERENCE, Rejection.CONFLICTING_REFERENCE -> HttpStatus.CONFLICT
+      Rejection.IDEMPOTENCY_KEY_MISMATCH, Rejection.CONFLICTING_REFERENCE -> HttpStatus.CONFLICT
       else -> HttpStatus.UNPROCESSABLE_ENTITY
     }
     val code = reason.name.lowercase(Locale.ROOT).replace('_', '-')
-    val detail = when (status) {
-      HttpStatus.NOT_FOUND -> "The source account was not found."
-      HttpStatus.CONFLICT -> "The business reference has already been used."
+    val detail = when (reason) {
+      Rejection.SOURCE_NOT_FOUND -> "The source account was not found."
+      Rejection.CONFLICTING_REFERENCE -> "The business reference has already been used."
+      Rejection.IDEMPOTENCY_KEY_MISMATCH -> "The idempotency key has already been used with a different request."
       else -> "The transfer could not be accepted."
     }
     return problem(status, code, detail)

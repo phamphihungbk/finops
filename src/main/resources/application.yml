@@ -43,3 +43,13 @@ spring:
         jwt:
           issuer-uri: ${FINOPS_AUTH_ISSUER_URI}
           audiences: ${FINOPS_AUTH_AUDIENCE}
+
+
+---
+spring:
+  config:
+    activate:
+      on-profile: test
+finops:
+  transfers:
+    enabled: true

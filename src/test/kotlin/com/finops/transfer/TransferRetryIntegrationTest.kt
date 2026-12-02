@@ -59,7 +59,7 @@ internal class TransferRetryIntegrationTest @Autowired constructor(
           assertUnchanged(request, observer)
           boundaries += prior
         }) { attempts ->
-          assertThat(transfers.execute(actor, request)).isInstanceOf(TransferResult.Completed::class.java)
+          assertThat(transfers.submit(actor, request)).isInstanceOf(TransferResult.Completed::class.java)
           assertThat(attempts).hasSize(3).doesNotHaveDuplicates()
           assertThat(boundaries).containsExactlyElementsOf(attempts.dropLast(1))
           assertThat(attempts.map { observer.state(it) }).containsExactly("aborted", "aborted", "committed")
@@ -77,7 +77,7 @@ internal class TransferRetryIntegrationTest @Autowired constructor(
         assertUnchanged(request, jdbc)
         accounts.transition(request.destination, AccountAction.BLOCK)
       }) { attempts ->
-        assertThat(transfers.execute(actor, request)).isEqualTo(Rejection.DESTINATION_UNAVAILABLE)
+        assertThat(transfers.submit(actor, request)).isEqualTo(Rejection.DESTINATION_UNAVAILABLE)
         assertThat(attempts.map { jdbc.state(it) }).containsExactly("aborted", "committed")
       }
     }
@@ -90,10 +90,10 @@ internal class TransferRetryIntegrationTest @Autowired constructor(
     withCommitAbort(request, "40001", count = 1) {
       Executors.newSingleThreadExecutor().use { worker ->
         observeAttempts(beforeRetry = {
-          val competitor = worker.submit<TransferResult> { transfers.execute(actor, request) }
+          val competitor = worker.submit<TransferResult> { transfers.submit(actor, request) }
           assertThat(competitor.get(10, TimeUnit.SECONDS)).isInstanceOf(TransferResult.Completed::class.java)
         }) { attempts ->
-          assertThat(transfers.execute(actor, request)).isEqualTo(Rejection.DUPLICATE_REFERENCE)
+          assertThat((transfers.submit(actor, request) as TransferResult.Completed).replayed).isTrue()
           assertThat(attempts.map { jdbc.state(it) }).containsExactly("aborted", "committed")
         }
       }
@@ -106,7 +106,7 @@ internal class TransferRetryIntegrationTest @Autowired constructor(
     val request = command()
     withCommitAbort(request, "40001", count = 3) {
       observeAttempts { attempts ->
-        val failure = catchThrowable { transfers.execute(actor, request) }
+        val failure = catchThrowable { transfers.submit(actor, request) }
         assertThat(failure?.sqlState()).isEqualTo("40001")
         assertThat(attempts).hasSize(3).doesNotHaveDuplicates()
         assertThat(attempts.map { jdbc.state(it) }).containsOnly("aborted")
@@ -121,7 +121,7 @@ internal class TransferRetryIntegrationTest @Autowired constructor(
     for (state in listOf("55P03", "23514")) {
       withCommitAbort(request, state, count = 1) {
         observeAttempts { attempts ->
-          assertThat(catchThrowable { transfers.execute(actor, request) }?.sqlState()).isEqualTo(state)
+          assertThat(catchThrowable { transfers.submit(actor, request) }?.sqlState()).isEqualTo(state)
           assertThat(attempts.map { jdbc.state(it) }).containsExactly("aborted")
         }
       }
@@ -135,7 +135,7 @@ internal class TransferRetryIntegrationTest @Autowired constructor(
     withCommitAbort(request, "08006", count = 1) {
       observeAttempts { attempts ->
         // The pool may discard the connection and Spring can surface the rollback exception.
-        assertThat(catchThrowable { transfers.execute(actor, request) }).isNotNull()
+        assertThat(catchThrowable { transfers.submit(actor, request) }).isNotNull()
         assertThat(attempts.map { jdbc.state(it) }).containsExactly("aborted")
       }
     }
@@ -210,7 +210,7 @@ internal class TransferRetryIntegrationTest @Autowired constructor(
       jdbc.execute("set local deadlock_timeout = '2s'")
       jdbc.execute("set local statement_timeout = '15s'")
     }) { attempts ->
-      result = transfers.execute(actor, request)
+      result = transfers.submit(actor, request)
       assertThat(attempts).hasSize(2).doesNotHaveDuplicates()
       assertThat(attempts.map { jdbc.state(it) }).containsExactly("aborted", "committed")
     }

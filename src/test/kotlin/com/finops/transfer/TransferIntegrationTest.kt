@@ -12,6 +12,8 @@ import com.finops.ledger.PostingDirection
 import com.finops.shared.Currency
 import com.finops.shared.Money
 import com.finops.transfer.TransferResult.Rejection
+import com.finops.transfer.internal.FINGERPRINT_VERSION
+import com.finops.transfer.internal.fingerprint
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.list
 import io.kotest.property.arbitrary.long
@@ -48,7 +50,7 @@ internal class TransferIntegrationTest @Autowired constructor(
     val source = account(opening = 10_000)
     val destination = account(CustomerId(UUID.randomUUID()), opening = 5_000)
     val request = command(source, destination, 3_000)
-    val transfer = (transfers.execute(actor, request) as TransferResult.Completed).transfer
+    val transfer = (transfers.submit(actor, request) as TransferResult.Completed).transfer
     val journal = checkNotNull(ledger.findJournal(transfer.journalId))
     assertThat(transfer.command).isEqualTo(request)
     assertThat(journal.details.source).isEqualTo(JournalSource.INTERNAL_TRANSFER)
@@ -80,12 +82,12 @@ internal class TransferIntegrationTest @Autowired constructor(
       command(source, destination, 15_000) to Rejection.INSUFFICIENT_FUNDS,
     )
     cases.forEach { (request, rejection) ->
-      assertThat(transfers.execute(actor, request)).isEqualTo(rejection)
+      assertThat(transfers.submit(actor, request)).isEqualTo(rejection)
       assertThat(count(request.reference)).isZero()
     }
-    assertThat(transfers.execute(CustomerId(UUID.randomUUID()), command(source, destination, 1)))
+    assertThat(transfers.submit(CustomerId(UUID.randomUUID()), command(source, destination, 1)))
       .isEqualTo(Rejection.SOURCE_NOT_FOUND)
-    assertThat(transfers.execute(actor, command(destination, source, 1))).isEqualTo(Rejection.INSUFFICIENT_FUNDS)
+    assertThat(transfers.submit(actor, command(destination, source, 1))).isEqualTo(Rejection.INSUFFICIENT_FUNDS)
     assertThat(booked(source)).isEqualTo(10_000)
     assertThat(booked(destination)).isNull()
   }
@@ -102,11 +104,11 @@ internal class TransferIntegrationTest @Autowired constructor(
     """.trimIndent()
     jdbc.update(changeProjection, Long.MAX_VALUE - 1, destination.value)
     try {
-      assertThat(transfers.execute(actor, request)).isEqualTo(Rejection.BALANCE_LIMIT)
+      assertThat(transfers.submit(actor, request)).isEqualTo(Rejection.BALANCE_LIMIT)
       assertThat(count(request.reference)).isZero()
       assertThat(booked(source)).isEqualTo(2)
       assertThat(booked(destination)).isEqualTo(Long.MAX_VALUE - 1)
-      assertThat(transfers.execute(actor, command(source, destination, 1)))
+      assertThat(transfers.submit(actor, command(source, destination, 1)))
         .isInstanceOf(TransferResult.Completed::class.java)
       assertThat(booked(destination)).isEqualTo(Long.MAX_VALUE)
     } finally {
@@ -121,7 +123,7 @@ internal class TransferIntegrationTest @Autowired constructor(
     val request = command(source, destination, 30)
     injectCommitFailure(request.reference)
     try {
-      assertThatThrownBy { transfers.execute(actor, request) }.hasStackTraceContaining("Injected after transfer seal")
+      assertThatThrownBy { transfers.submit(actor, request) }.hasStackTraceContaining("Injected after transfer seal")
       assertThat(count(request.reference)).isZero()
       assertThat(booked(source)).isEqualTo(100)
       assertThat(booked(destination)).isNull()
@@ -129,7 +131,7 @@ internal class TransferIntegrationTest @Autowired constructor(
     } finally {
       jdbc.execute("drop trigger test_transfer_commit on finops.transfer; drop function finops.test_transfer_commit()")
     }
-    assertThat(transfers.execute(actor, request)).isInstanceOf(TransferResult.Completed::class.java)
+    assertThat(transfers.submit(actor, request)).isInstanceOf(TransferResult.Completed::class.java)
   }
 
   @Test
@@ -153,7 +155,7 @@ internal class TransferIntegrationTest @Autowired constructor(
   fun `database rejects a sealed journal with missing or mismatched transfer linkage`() {
     val source = account(opening = 100)
     val destination = account(opening = 10)
-    val transfer = (transfers.execute(actor, command(source, destination, 10)) as TransferResult.Completed).transfer
+    val transfer = (transfers.submit(actor, command(source, destination, 10)) as TransferResult.Completed).transfer
     for (includeTransfer in listOf(false, true)) {
       val journalId = UUID.randomUUID()
       val transferId = UUID.randomUUID()
@@ -176,7 +178,7 @@ internal class TransferIntegrationTest @Autowired constructor(
     val source = account(opening = 100)
     val first = command(source, account(), 80)
     val second = command(source, account(), 80)
-    val results = race({ transfers.execute(actor, first) }, { transfers.execute(actor, second) })
+    val results = race({ transfers.submit(actor, first) }, { transfers.submit(actor, second) })
     val winner = results.filterIsInstance<TransferResult.Completed>().single()
     assertThat(results).containsExactlyInAnyOrder(winner, Rejection.INSUFFICIENT_FUNDS)
     assertThat(booked(source)).isEqualTo(20)
@@ -189,18 +191,139 @@ internal class TransferIntegrationTest @Autowired constructor(
   @Test
   fun `racing equivalent and conflicting references each allow a single financial effect`() {
     val first = command(account(opening = 100), account(), 30)
-    val duplicates = race({ transfers.execute(actor, first) }, { transfers.execute(actor, first) })
-    assertThat(duplicates).contains(Rejection.DUPLICATE_REFERENCE)
-    assertThat(duplicates.filterIsInstance<TransferResult.Completed>()).hasSize(1)
+    val duplicates = race({ transfers.submit(actor, first) }, { transfers.submit(actor, first) })
+    val completed = duplicates.filterIsInstance<TransferResult.Completed>()
+    assertThat(completed.map { it.replayed }).containsExactlyInAnyOrder(false, true)
+    assertThat(completed.map { it.transfer.id }.distinct()).hasSize(1)
     assertThat(booked(first.source)).isEqualTo(70)
 
     val one = command(account(opening = 100), account(), 30)
     val two = command(account(opening = 100), account(), 40).copy(reference = one.reference)
-    val conflicts = race({ transfers.execute(actor, one) }, { transfers.execute(actor, two) })
+    val conflicts = race({ transfers.submit(actor, one) }, { transfers.submit(actor, two, UUID.randomUUID()) })
     val winner = conflicts.filterIsInstance<TransferResult.Completed>().single().transfer.command
     assertThat(conflicts).contains(Rejection.CONFLICTING_REFERENCE)
     assertThat(count(one.reference)).isEqualTo(1)
     assertThat(booked(one.source)!! + booked(two.source)!!).isEqualTo(200 - winner.amount.minorUnits)
+  }
+
+  @Test
+  fun `same key arbitrates across disjoint account pairs and changed payloads`() {
+    val first = command(account(opening = 100), account(), 30)
+    val second = command(account(opening = 100), account(), 40)
+    val key = UUID.randomUUID()
+    val results = race({ transfers.submit(actor, first, key) }, { transfers.submit(actor, second, key) })
+    val winner = results.filterIsInstance<TransferResult.Completed>().single()
+    assertThat(results).contains(Rejection.IDEMPOTENCY_KEY_MISMATCH)
+    assertThat(checkNotNull(count(first.reference)) + checkNotNull(count(second.reference))).isEqualTo(1)
+    assertThat(
+      checkNotNull(internalJournals(first.source)) + checkNotNull(internalJournals(second.source)),
+    ).isEqualTo(1)
+    for (id in listOf(first.source, second.source, winner.transfer.command.destination)) {
+      assertThat(booked(id)).isEqualTo(reconstruct(id))
+    }
+  }
+
+  @Test
+  fun `different customers independently claim the same request key`() {
+    val another = CustomerId(UUID.randomUUID())
+    val first = command(account(opening = 100), account(), 30)
+    val second = command(account(another, opening = 100), account(another), 30)
+    val key = UUID.randomUUID()
+    val results = race({ transfers.submit(actor, first, key) }, { transfers.submit(another, second, key) })
+    assertThat(results.filterIsInstance<TransferResult.Completed>().map { it.replayed })
+      .containsExactly(false, false)
+    for (request in listOf(first, second)) {
+      assertThat(booked(request.source)).isEqualTo(70).isEqualTo(reconstruct(request.source))
+      assertThat(booked(request.destination)).isEqualTo(30).isEqualTo(reconstruct(request.destination))
+      assertThat(internalJournals(request.source)).isEqualTo(1)
+    }
+  }
+
+  @Test
+  fun `legacy rows reject a fresh key without adding a binding or another posting`() {
+    val first = command(account(opening = 100), account(), 20)
+    val posted = (transfers.submit(actor, first) as TransferResult.Completed).transfer
+    val legacy = first.copy(reference = UUID.randomUUID())
+    val legacyId = UUID.randomUUID()
+    val journalId = UUID.randomUUID()
+    transactions.executeWithoutResult {
+      insertTransfer(legacy, legacyId, journalId)
+      stageJournal(posted.journalId.value, legacyId, journalId)
+    }
+    assertThat(transfers.submit(actor, legacy, UUID.randomUUID())).isEqualTo(Rejection.CONFLICTING_REFERENCE)
+    assertThat(
+      jdbc.queryForObject("select idempotency_key from finops.transfer where id = ?", UUID::class.java, legacyId),
+    )
+      .isNull()
+    assertThat(internalJournals(legacy.source)).isEqualTo(2)
+    assertThat(booked(legacy.source)).isEqualTo(60).isEqualTo(reconstruct(legacy.source))
+  }
+
+  @Test
+  fun `key lookup rechecks the original source before revealing a mismatch`() {
+    val original = command(account(opening = 100), account(), 30)
+    val changed = original.copy(source = account(opening = 100))
+    val key = UUID.randomUUID()
+    assertThat(transfers.submit(actor, original, key)).isInstanceOf(TransferResult.Completed::class.java)
+    // Only the test's migration-owner connection can inject this loss of access.
+    val changeOwner = "update finops.account set customer_id = ? where id = ?"
+    jdbc.update(changeOwner, UUID.randomUUID(), original.source.value)
+    try {
+      assertThat(transfers.submit(actor, original, key)).isEqualTo(Rejection.SOURCE_NOT_FOUND)
+      assertThat(transfers.submit(actor, changed, key)).isEqualTo(Rejection.SOURCE_NOT_FOUND)
+      assertThat(booked(changed.source)).isEqualTo(100)
+      assertThat(booked(original.source)).isEqualTo(70)
+      assertThat(count(original.reference)).isEqualTo(1)
+    } finally {
+      jdbc.update(changeOwner, actor.value, original.source.value)
+    }
+  }
+
+  @Test
+  fun `a historical successful key still replays without a new ledger effect`() {
+    val first = command(account(opening = 100), account(), 20)
+    val posted = (transfers.submit(actor, first) as TransferResult.Completed).transfer
+    val historical = first.copy(reference = UUID.randomUUID())
+    val id = UUID.randomUUID()
+    val key = UUID.randomUUID()
+    val journalId = UUID.randomUUID()
+    transactions.executeWithoutResult {
+      insertHistorical(historical, id, journalId, key, posted.id.value)
+      stageJournal(posted.journalId.value, id, journalId)
+    }
+    val replay = transfers.submit(actor, historical, key) as TransferResult.Completed
+    assertThat(replay.replayed).isTrue()
+    assertThat(replay.transfer.id.value).isEqualTo(id)
+    assertThat(replay.transfer.createdAt.toString()).isEqualTo("2000-01-01T00:00:00Z")
+    assertThat(replay.response.body).contains("2000-01-01T00:00:00Z")
+    assertThat(internalJournals(historical.source)).isEqualTo(2)
+    assertThat(booked(historical.source)).isEqualTo(60).isEqualTo(reconstruct(historical.source))
+  }
+
+  private fun insertHistorical(command: TransferCommand, id: UUID, journal: UUID, key: UUID, template: UUID) {
+    jdbc.update(
+      """
+      with fixture(id, journal, request_key, reference, fingerprint) as (
+        values (?::uuid, ?::uuid, ?::uuid, ?::uuid, ?::text)
+      )
+      insert into finops.transfer
+        (id, source_account_id, destination_account_id, amount_minor, currency, initiated_by,
+         business_reference, status, created_at, completed_at, journal_entry_id, idempotency_key,
+         fingerprint_version, request_fingerprint, replay_http_status, replay_location, replay_body)
+      select f.id, t.source_account_id, t.destination_account_id, t.amount_minor, t.currency, t.initiated_by,
+        f.reference, t.status, '2000-01-01T00:00:00Z'::timestamptz, '2000-01-01T00:00:00Z'::timestamptz,
+        f.journal, f.request_key, t.fingerprint_version, f.fingerprint, t.replay_http_status,
+        '/api/v1/transfers/' || f.id, t.replay_body || jsonb_build_object(
+          'id', f.id, 'reference', f.reference, 'createdAt', '2000-01-01T00:00:00Z', 'completedAt', '2000-01-01T00:00:00Z')
+      from finops.transfer t cross join fixture f where t.id = ?
+      """.trimIndent(),
+      id,
+      journal,
+      key,
+      command.reference,
+      command.fingerprint(FINGERPRINT_VERSION),
+      template,
+    )
   }
 
   @Test
@@ -209,7 +332,7 @@ internal class TransferIntegrationTest @Autowired constructor(
     val destination = account(opening = 100)
     val forward = command(source, destination, 80)
     val backward = command(destination, source, 50)
-    val results = race({ transfers.execute(actor, forward) }, { transfers.execute(actor, backward) })
+    val results = race({ transfers.submit(actor, forward) }, { transfers.submit(actor, backward) })
     assertThat(results.filterIsInstance<TransferResult.Completed>()).hasSize(2)
     assertThat(booked(source)).isEqualTo(70)
     assertThat(booked(destination)).isEqualTo(130)
@@ -225,7 +348,7 @@ internal class TransferIntegrationTest @Autowired constructor(
         transactions.execute {
           accounts.transition(destination, AccountAction.BLOCK)
           val blocker = checkNotNull(jdbc.queryForObject("select pg_backend_pid()", Int::class.javaObjectType))
-          worker.submit<TransferResult> { transfers.execute(actor, request) }.also { awaitBlocked(blocker) }
+          worker.submit<TransferResult> { transfers.submit(actor, request) }.also { awaitBlocked(blocker) }
         },
       )
       assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(Rejection.DESTINATION_UNAVAILABLE)
@@ -245,7 +368,7 @@ internal class TransferIntegrationTest @Autowired constructor(
           val funding = ledger.fund(source, Money.ofMinorUnits(100, Currency.EUR), UUID.randomUUID())
           assertThat(funding).isInstanceOf(FundingResult.Posted::class.java)
           val blocker = checkNotNull(jdbc.queryForObject("select pg_backend_pid()", Int::class.javaObjectType))
-          worker.submit<TransferResult> { transfers.execute(actor, request) }.also { awaitBlocked(blocker) }
+          worker.submit<TransferResult> { transfers.submit(actor, request) }.also { awaitBlocked(blocker) }
         },
       )
       assertThat(result.get(10, TimeUnit.SECONDS)).isInstanceOf(TransferResult.Completed::class.java)
@@ -268,12 +391,12 @@ internal class TransferIntegrationTest @Autowired constructor(
           val amount = kotlin.math.abs(step)
           val request = command(source, destination, amount)
           val available = expected.getValue(source)
-          val result = transfers.execute(actor, request)
+          val result = transfers.submit(actor, request)
           if (amount <= available) {
             val transfer = (result as TransferResult.Completed).transfer
             val postings = checkNotNull(ledger.findJournal(transfer.journalId)).postings
             assertThat(postings.map { it.amount }).containsExactly(request.amount, request.amount)
-            assertThat(transfers.execute(actor, request)).isEqualTo(Rejection.DUPLICATE_REFERENCE)
+            assertThat((transfers.submit(actor, request) as TransferResult.Completed).replayed).isTrue()
             expected[source] = available - amount
             expected[destination] = expected.getValue(destination) + amount
           } else {
@@ -419,3 +542,6 @@ internal class TransferIntegrationTest @Autowired constructor(
       }.map { it.get(10, TimeUnit.SECONDS) }
     }
 }
+
+internal fun TransferService.submit(actor: CustomerId, command: TransferCommand, key: UUID = command.reference) =
+  execute(actor, command, key)

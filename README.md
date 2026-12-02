@@ -47,7 +47,7 @@ Use the returned `Location` and the admin token to activate the account with `PO
 
 ## Internal transfers
 
-Phase 3.4 provides atomic EUR transfers between active accounts, source ownership checks, duplicate-reference protection, and participant history. The [HTTP contract](docs/api/transfers.openapi.yml) is tested with synthetic customer identities. The local profile denies the routes while the Phase 3.5 and 3.6 activation gates remain open.
+Phase 3.4 provides atomic EUR transfers between active accounts, source ownership checks, duplicate-reference protection, and participant history. The [HTTP contract](docs/api/transfers.openapi.yml) is tested with synthetic customer identities. Transfer creation requires exactly one UUID `Idempotency-Key` header and a separate UUID `reference` in the body. The test profile enables the routes. After verifying the rollout safeguards, set `FINOPS_TRANSFERS_ENABLED=true` to opt in on an existing authorized environment. The local profile remains loopback-only.
 
 ```sh
 ./gradlew test --tests '*Transfer*Test' --tests '*AccountApiIntegrationTest'

@@ -11,7 +11,6 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
 import org.springframework.core.env.Environment
-import org.springframework.core.env.Profiles
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
@@ -57,7 +56,7 @@ internal class ApiSecurity(private val json: ObjectMapper, private val environme
             "/api/v1/accounts/*/block",
             "/api/v1/accounts/*/unblock",
           ).hasAuthority("SCOPE_accounts:admin")
-        if (environment.acceptsProfiles(Profiles.of("test"))) {
+        if (environment.getProperty("finops.transfers.enabled").equals("true", ignoreCase = true)) {
           it.requestMatchers(HttpMethod.POST, "/api/v1/transfers").hasAuthority("SCOPE_accounts:customer")
             .requestMatchers(HttpMethod.GET, "/api/v1/transfers/*", "/api/v1/accounts/*/transfers")
             .hasAuthority("SCOPE_accounts:customer")

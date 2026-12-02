@@ -63,13 +63,24 @@ An internal transfer SHALL retry the entire transaction after a confirmed deadlo
 #### Scenario: A retry races with a second submission
 
 - **WHEN** a retried transfer races with another submission by the same actor using the same operation reference
-- **THEN** at most one financial effect commits and the other submission observes the applicable duplicate or conflicting reference outcome
+- **THEN** at most one financial effect commits
+- **AND** the other submission receives the original result for a matching key and payload, a key mismatch for a changed payload under the committed key, or a business-reference conflict under a new key
 
 ### Requirement: Transfer HTTP activation stays gated
 
-FinOps SHALL keep the transfer HTTP routes test-only during this change. Existing authorization, problem responses, and participant visibility continue to apply.
+FinOps SHALL keep transfer HTTP routes gated until authorization, atomic posting, concurrency limits, and idempotent replay have been verified. After verification, the routes SHALL be available to authorized callers in environments that explicitly enable them and in the test profile.
 
 #### Scenario: A customer submits a transfer under the local profile
 
-- **WHEN** a customer with a valid token calls a transfer route under the local profile
-- **THEN** the normal security rules deny access to that route
+- **WHEN** a customer with a valid token calls a transfer route under the local profile while activation is disabled
+- **THEN** the security rules deny access to that route
+
+#### Scenario: A customer submits a transfer after activation
+
+- **WHEN** a customer with a valid token and customer scope calls an explicitly enabled transfer route after verification
+- **THEN** the route applies the transfer contract, including source ownership checks and the creation key requirement
+
+#### Scenario: An enabled route receives an unauthorized request
+
+- **WHEN** the transfer routes are enabled and a caller lacks valid authentication, the customer scope, or the required ownership
+- **THEN** it receives the applicable authentication, access, or resource denial and no stored result or financial effect

@@ -32,7 +32,6 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 | Operation-specific limits and multi-account financial lock order | 3.4 and 3.5 |
 | Operational funding actor, durable audit policy, and any additional chart accounts | Before granting operational funding or adding new sources |
 | Projection rebuild procedure and exact account lifecycle locking protocol | 3.3–3.5 |
-| Idempotency retention, replay policy for business rejections, and versioned fingerprints | 3.6 |
 | Reversal authority, eligibility window, and operations workflow when funds are unavailable | 3.7 |
 | Reservation expiry, delayed settlement, partial capture, and clearing-account model | 5.2–5.4 |
 | Provider status authority, reconciliation resolution process, and daily limit window and reversal treatment | 5.5 and 6.1–6.2 |
@@ -55,3 +54,7 @@ Sealing applies per-account normal-side deltas in the same PostgreSQL transactio
 ## Phase 3.4 transfer guarantees
 
 Transfer and Ledger commit together. The sender's liability debit and recipient's liability credit match the exact transfer magnitude, so customer booked value is conserved within that currency. PostgreSQL validates both directions of the transfer-to-journal link at commit. A failed operation rolls back the transfer, posting effects, and any newly provisioned recipient liability. Transfer holds customer Account row locks through commit, in UUID order, and Ledger checks funds on locked projection rows. These checks complement the nonnegative and numeric-range checks in the seal trigger. A duplicate reference can cause at most one financial effect. See [ADR 0009](adr/0009-internal-transfer-transaction.md).
+
+## Phase 3.6 transfer replay
+
+A transfer success binds the request key for the life of the immutable transfer. The fingerprint and original result commit atomically with the journal and projections. A rolled-back attempt releases the key. Replay requires current access and leaves financial history unchanged. The separate business reference still prevents a second posting under another key. See [ADR 0011](adr/0011-transfer-idempotent-replay.md).

@@ -17,3 +17,7 @@ Up to three attempts reuse the original actor, command, and business reference. 
 ## Evidence
 
 [Retry integration tests](../../src/test/kotlin/com/finops/transfer/TransferRetryIntegrationTest.kt) cover a real two-session deadlock, both retry boundaries, committed-state revalidation, reference contention, exhaustion, and excluded failures. Before the next attempt starts, an independent PostgreSQL session observes the previous transaction status and committed rows. The test thread verifies the JDBC resource has cleared. Distinct transaction IDs establish separate attempts even if the pool returns the same connection. The [implementation progress record](../implementation-progress.md#phase-35-verification) records observed checks.
+
+## Phase 3.6 follow-up
+
+[ADR 0011](0011-transfer-idempotent-replay.md) adds client replay, separate request-key conflicts, and explicit route activation. The rollback boundary and retry budget still apply.

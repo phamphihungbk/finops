@@ -12,6 +12,7 @@ import com.nimbusds.jose.proc.SecurityContext
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -32,6 +33,9 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.transaction.TransactionExecution
+import org.springframework.transaction.TransactionExecutionListener
+import org.springframework.transaction.support.AbstractPlatformTransactionManager
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -40,6 +44,7 @@ class AccountApiIntegrationTest @Autowired constructor(
   private val http: TestRestTemplate,
   private val ledger: LedgerService,
   private val jdbc: JdbcTemplate,
+  private val manager: AbstractPlatformTransactionManager,
   @Value("\${finops.auth.local-key}") encodedKey: String,
 ) {
   private val encoder = NimbusJwtEncoder(ImmutableSecret<SecurityContext>(Base64.getDecoder().decode(encodedKey)))
@@ -266,28 +271,86 @@ class AccountApiIntegrationTest @Autowired constructor(
   }
 
   @Test
-  fun `transfer HTTP distinguishes duplicate and conflicting canonical amounts`() {
+  fun `transfer HTTP replays the original success after a lost response and distinguishes conflicts`() {
     val source = activatedAccount(customer)
     val destination = activatedAccount(other)
     fund(source)
     val endpoint = "/api/v1/transfers"
     val body = transferBody(source, destination)
-    assertThat(request(HttpMethod.POST, endpoint, customer, body).statusCode).isEqualTo(HttpStatus.CREATED)
+    val key = UUID.randomUUID().toString()
+    val first = request(HttpMethod.POST, endpoint, customer, body, listOf(key))
+    assertThat(first.statusCode).isEqualTo(HttpStatus.CREATED)
+    assertThat(first.headers.getFirst("Idempotency-Replayed")).isNull()
+    assertState(request(HttpMethod.POST, "$source/block", admin), "BLOCKED")
+    val replay = request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "30"), listOf(key))
+    assertThat(replay.statusCode).isEqualTo(first.statusCode)
+    assertThat(replay.headers.location).isEqualTo(first.headers.location)
+    assertThat(replay.body).isEqualTo(first.body)
+    assertThat(replay.headers.getFirst("Idempotency-Replayed")).isEqualTo("true")
     assertProblem(
-      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "30")),
+      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "31.00"), listOf(key)),
       HttpStatus.CONFLICT,
-      "duplicate-reference",
+      "idempotency-key-mismatch",
     )
+    assertProblem(request(HttpMethod.POST, endpoint, customer, body), HttpStatus.CONFLICT, "conflicting-reference")
     assertProblem(
-      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "31.00")),
-      HttpStatus.CONFLICT,
-      "conflicting-reference",
+      request(HttpMethod.POST, endpoint, other, body, listOf(key)),
+      HttpStatus.NOT_FOUND,
+      "source-not-found",
     )
+    assertBalance(request(HttpMethod.GET, "$source/balance", customer), pathId(source), "70.00")
+    assertBalance(request(HttpMethod.GET, "$destination/balance", other), pathId(destination), "30.00")
+  }
+
+  @Test
+  fun `missing repeated joined and malformed keys return a header error`() {
+    val source = activatedAccount(customer)
+    val destination = activatedAccount(other)
+    val body = transferBody(source, destination)
+    val key = UUID.randomUUID().toString()
+    val starts = AtomicInteger()
+    val listeners = manager.transactionExecutionListeners.toList()
+    manager.setTransactionExecutionListeners(
+      listeners + object : TransactionExecutionListener {
+        override fun beforeBegin(transaction: TransactionExecution) {
+          if (transaction.transactionName == "internal-transfer") starts.incrementAndGet()
+        }
+      },
+    )
+    try {
+      for (keys in listOf(emptyList(), listOf(key, key), listOf("$key,$key"), listOf("1-1-1-1-1"))) {
+        val response = request(HttpMethod.POST, "/api/v1/transfers", customer, body, keys)
+        assertProblem(response, HttpStatus.BAD_REQUEST, "invalid-idempotency-key")
+      }
+      assertThat(starts.get()).isZero()
+    } finally {
+      manager.setTransactionExecutionListeners(listeners)
+    }
     assertProblem(
       request(HttpMethod.GET, "$source/transfers?offset=10001", customer),
       HttpStatus.BAD_REQUEST,
       "invalid-request",
     )
+  }
+
+  @Test
+  fun `same key rechecks funds after an insufficient funds rejection`() {
+    val source = activatedAccount(customer)
+    val destination = activatedAccount(other)
+    val body = transferBody(source, destination)
+    val keys = listOf(UUID.randomUUID().toString())
+    val endpoint = "/api/v1/transfers"
+    assertProblem(
+      request(HttpMethod.POST, endpoint, customer, body, keys),
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      "insufficient-funds",
+    )
+    fund(source)
+    val completed = request(HttpMethod.POST, endpoint, customer, body, keys)
+    assertThat(completed.statusCode).isEqualTo(HttpStatus.CREATED)
+    assertThat(completed.headers.getFirst("Idempotency-Replayed")).isNull()
+    assertBalance(request(HttpMethod.GET, "$source/balance", customer), pathId(source), "70.00")
+    assertBalance(request(HttpMethod.GET, "$destination/balance", other), pathId(destination), "30.00")
   }
 
   @Test
@@ -375,10 +438,12 @@ class AccountApiIntegrationTest @Autowired constructor(
     path: String,
     token: String?,
     body: String? = null,
+    keys: List<String> = listOf(UUID.randomUUID().toString()),
   ): ResponseEntity<JsonNode> {
     val headers = HttpHeaders().apply {
       if (token != null) setBearerAuth(token)
       if (body != null) contentType = MediaType.APPLICATION_JSON
+      if (method == HttpMethod.POST && path == "/api/v1/transfers") keys.forEach { add("Idempotency-Key", it) }
     }
     return http.exchange(path, method, HttpEntity(body, headers), JsonNode::class.java)
   }

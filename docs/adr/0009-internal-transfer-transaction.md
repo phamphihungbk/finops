@@ -36,3 +36,7 @@ Reads use a repeatable-read snapshot and show only completed transfers. The rout
 ## Problem codes
 
 The problem type uses the prefix `urn:finops:problem:`. Invalid JSON or wire values return `invalid-request` with 400. Missing or invalid authentication returns `authentication-required` with 401. A valid token with the wrong scope or an invalid customer subject returns `access-denied` with 403. Hidden resources use `source-not-found`, `transfer-not-found`, or `account-not-found` with 404. Conflict codes use 409. Business rejections use 422 with `invalid-amount`, `same-account`, `source-ineligible`, `destination-unavailable`, `currency-mismatch`, `insufficient-funds`, or `balance-limit`. A known abort returns `transaction-unavailable` with 503. Unexpected storage errors return `internal-error` with 500.
+
+## Phase 3.6 follow-up
+
+[ADR 0011](0011-transfer-idempotent-replay.md) supersedes the original transfer HTTP activation and response replay rules. The business reference and immutable journal linkage remain in force.

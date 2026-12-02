@@ -70,3 +70,7 @@ Transfer uses the Account and Ledger public APIs. Account remains independent of
 ## Phase 3.5 transfer retry
 
 Transfer retains the Account-then-Ledger lock protocol. Each attempt owns a Read Committed transaction. The application considers a new attempt after a confirmed PostgreSQL deadlock or serialization abort only when Spring has completed rollback and released the transaction-bound JDBC resources. The three-attempt limit preserves the actor and business reference and reruns the current eligibility and funds checks. See [ADR 0010](adr/0010-postgresql-transfer-concurrency.md).
+
+## Phase 3.6 transfer idempotency
+
+Transfer stores the customer-scoped key, versioned fingerprint, and original response on the immutable transfer row. Replay shares the transaction and ownership boundary and performs no additional posting. Rejected transfers leave the key available. Transfer routes default to denied outside the test profile and can be activated in verified environments with `finops.transfers.enabled`. See [ADR 0011](adr/0011-transfer-idempotent-replay.md).

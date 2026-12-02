@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.5 transfer concurrency is implementation-complete and archived after explicit human approval. Phase 3.6 awaits an explicit request.
+Phase 3.6 transfer idempotency is implementation-complete and archived after explicit human approval. Phase 3.7 awaits an explicit request.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -14,11 +14,26 @@ Phase 3.5 transfer concurrency is implementation-complete and archived after exp
 | [3.3 — Balance management](phases/3.3.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.3-balance-management.md) available. Learner evidence pending. |
 | [3.4 — Internal transfers](phases/3.4.md) | Complete. HTTP routes are test-only. | [Walkthrough, exercises, and knowledge check](learning/phase-03.4-internal-transfers.md) available. Learner evidence pending. |
 | [3.5 — Database concurrency](phases/3.5.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.5-database-concurrency.md) available. Learner evidence pending. |
-| 3.6–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [3.6 — Transfer idempotency](phases/3.6.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.6-transfer-idempotency.md) available. Learner evidence pending. |
+| 3.7–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 3.6 verification
+
+The [OpenSpec change](../openspec/changes/archive/2026-12-02-phase-3-6-transfer-idempotency/design.md) received explicit implementation approval. [ADR 0011](adr/0011-transfer-idempotent-replay.md) records the approved replay and activation rules.
+
+| Check | Observed result |
+| --- | --- |
+| Build and specifications | `./gradlew --no-daemon clean build` passed 115 tests with zero failures or skips on Java 21 and PostgreSQL 17.12, including a fresh rerun before archive. Compilation, ktlint, Detekt, and Modulith passed. Focused transfer and HTTP tests passed. `openspec validate --all --strict` passed. OpenAPI and its 31 local references validated. |
+| Upgrade and schema | Real PostgreSQL migrated a sealed transfer from V5 to V6, preserved journal and projections, retained grants on the new columns, and rejected partial replay data and history mutation. The clean build generated jOOQ sources from V1–V6. |
+| Retry and rollback | Automatic retry runs again only after confirmed rollback. Matching-key recovery after a competing commit returns one effect. Post-seal rollback leaves no binding. An insufficient-funds rejection allows the same key to succeed after funding. |
+| Identity and replay | Tested equivalent monetary spellings, original JSON and location, a historical successful key, and concurrent requests with the same and changed payloads. A fresh key conflicts with the original or legacy business reference. Different customers can use the same key for independent effects. |
+| Authorization and activation | Invalid key header shapes returned `400` without opening a transfer transaction. HTTP tests preserved scope enforcement, source ownership, history visibility, and replay after blocking. A PostgreSQL fixture confirmed loss of current access to the stored source prevents replay and conceals key use. The packaged JAR denied all three transfer routes by default under the local profile. With explicit opt-in and a restricted database role it verified scope and ownership, replayed a `201`, and returned `409` for a new key with the same reference. |
+
+The tests model response loss by issuing the same request after commit. The rollout smoke test uses synthetic local JWTs and loopback. A deployment with a live external issuer was not exercised. No dependency or applied migration changed. Human archive approval was received on 2026-12-02 and all 13 OpenSpec tasks are complete. The [transfer idempotency spec](../openspec/specs/transfer-idempotency/spec.md) and [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md) reflect the approved deltas. Learner evidence remains pending.
 
 ## Phase 3.5 verification
 
@@ -131,4 +146,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-The next development change is [Phase 3.6 — Transfer idempotency](phases/3.6.md) when explicitly requested.
+Phase 3.7 starts only by explicit request.

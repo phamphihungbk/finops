@@ -38,6 +38,12 @@ internal class PostgresAccountRepository(private val db: DSLContext) {
   fun lock(id: AccountId): Account? =
     db.selectFrom(ACCOUNT).where(ACCOUNT.ID.eq(id.value)).forUpdate().fetchOne()?.toAccount()
 
+  fun lockPair(first: AccountId, second: AccountId): List<Account> = db.selectFrom(ACCOUNT)
+    .where(ACCOUNT.ID.`in`(first.value, second.value))
+    .orderBy(ACCOUNT.ID.asc())
+    .forUpdate()
+    .fetch { it.toAccount() }
+
   fun updateState(account: Account) {
     val updated = db.update(ACCOUNT)
       .set(ACCOUNT.STATUS, account.status.name)

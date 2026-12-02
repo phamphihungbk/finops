@@ -23,6 +23,12 @@ class AccountEligibility internal constructor(private val accounts: PostgresAcco
       LockedAccountEligibility.Inactive
     }
   }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  fun lockTransferAccounts(source: AccountId, destination: AccountId): Map<AccountId, LockedTransferAccount> =
+    accounts.lockPair(source, destination).associate {
+      it.id to LockedTransferAccount(it.customerId, it.currency, it.isEligible)
+    }
 }
 
 sealed interface LockedAccountEligibility {
@@ -30,3 +36,5 @@ sealed interface LockedAccountEligibility {
   data object Missing : LockedAccountEligibility
   data object Inactive : LockedAccountEligibility
 }
+
+data class LockedTransferAccount(val owner: CustomerId, val currency: Currency, val active: Boolean)

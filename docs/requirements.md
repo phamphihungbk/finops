@@ -8,7 +8,7 @@ FinOps models banking operations using synthetic customers and money. The projec
 | --- | --- | --- |
 | FR-01 | Accounts | Create and retrieve accounts with an owner, one currency, and explicit lifecycle rules. Validate ownership and eligibility for each operation. |
 | FR-02 | Ledger | Record balanced, immutable journal entries and debit and credit postings. Establish opening funds through a journal entry. Report booked and available balances. |
-| FR-03 | Transfers | Transfer funds between eligible same-currency accounts atomically. Provide status and paginated history. Support request replay and auditable reversals. |
+| FR-03 | Transfers | Transfer funds between eligible same-currency accounts atomically. Provide status and paginated history. Phase 3.4 provides completed transfers and participant history in the test profile. Request replay is Phase 3.6 and auditable reversals are Phase 3.7. |
 | FR-04 | Payments | Use a simulated provider with stable provider idempotency keys, explicit timeouts, status queries, and a recoverable state machine. Reserve, release, settle, and reverse funds under explicit rules. |
 | FR-05 | Events | Persist outbox events with financial state. Deliver them through Kafka with retries, crash recovery, ordering rules, and consumer deduplication. |
 | FR-06 | Reconciliation | Match internal and simulated provider records. Report missing, duplicate, amount, and status mismatches. Reprocess safely. |

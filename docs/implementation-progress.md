@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.3 balance management is implementation-complete. Phase 3.4 awaits an explicit request.
+Phase 3.4 internal transfers is implementation-complete after explicit design approval. Phase 3.5 awaits an explicit request.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -12,7 +12,21 @@ Phase 3.3 balance management is implementation-complete. Phase 3.4 awaits an exp
 | [3.1 — Money and currency](phases/3.1.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.1-money-and-currency.md) available. Learner evidence pending. |
 | [3.2 — Double-entry ledger](phases/3.2.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.2-double-entry-ledger.md) available. Learner evidence pending. |
 | [3.3 — Balance management](phases/3.3.md) | Complete after explicit design approval. | [Walkthrough, exercises, and knowledge check](learning/phase-03.3-balance-management.md) available. Learner evidence pending. |
-| 3.4–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [3.4 — Internal transfers](phases/3.4.md) | Complete. HTTP routes are test-only. | [Walkthrough, exercises, and knowledge check](learning/phase-03.4-internal-transfers.md) available. Learner evidence pending. |
+| 3.5–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+
+## Phase 3.4 verification
+
+Verified on Java 21 with PostgreSQL 17.12 Testcontainers and Compose on OrbStack. The phase started from clean commit `6b9afd3`. Kotlin 2.1.21, Spring Boot 3.5.16, Spring Framework 6.2.19, jOOQ 3.19.35, and Flyway 11.7.2 remain in use. No dependencies were added.
+
+| Check | Observed result |
+| --- | --- |
+| `./gradlew --no-daemon clean build` | Successful twice. Kotlin and Java compilation, ktlint, Detekt, and 88 tests passed without skips in each build. |
+| Flyway and jOOQ | Fresh disposable PostgreSQL applied V1 through V5. Both clean generations produced identical Java output. The schema exposes the transfer table and the typed projection lock function. |
+| Financial and rollback tests | Verified EUR 100/50 to 70/80, insufficient funds, source ownership, eligibility, incompatible currency, exact boundary behavior with an injected projection value, append-only records, and rejection of orphan or mismatched journal links. A deferred failure after seal rolled back the transfer, postings, projections, and recipient provisioning. |
+| Concurrency and generated histories | Verified two concurrent EUR 80 sends against EUR 100 produce one effect, equivalent and conflicting references produce one effect, opposite directions preserve funds, and a transfer waiting for a committed block rechecks eligibility. Generated histories verify conservation, nonnegativity, replay suppression, and independent projection reconstruction. |
+| HTTP, grants, and module boundaries | Real HTTP tests verified JWT scope, source ownership, 409 variants, redacted detail, and ordered history. The packaged JAR returned health 200, denied all three transfer routes under the local profile, and completed a synthetic EUR 30 send under the test profile with the dedicated restricted database role. Modulith verified dependency directions and private adapters. |
+| Documentation | OpenAPI YAML and 31 local references resolved. Repository links, five Mermaid source blocks, eight exercises, and 15 questions checked. |
 
 ## Phase 3.3 verification
 
@@ -87,6 +101,7 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 - [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) defines local transaction and external delivery boundaries.
 - [ADR 0004](adr/0004-foundation-build-and-schema-generation.md) records the Java 21 stack, Spring Boot support trade-off, digest-pinned PostgreSQL, and isolated generation from Flyway migrations.
 - Source builds require Docker for jOOQ generation. Detekt runs source-only rules. Modulith now validates the first business module and checks visibility of its API and adapters.
+- [ADR 0009](adr/0009-internal-transfer-transaction.md) records transfer eligibility, transaction ownership, immutable completion, and duplicate protection. Activation, bounded retry, replay-safe responses, and reversals remain later work.
 - [ADR 0008](adr/0008-ledger-balance-projection.md) records synchronous booked projections, owner reads, wide bounds, and maintenance repair. Reservations, historical balance queries, and operational performance validation remain future work.
 - [ADR 0007](adr/0007-ledger-accounting-and-posting.md) records the institutional chart, lazy liabilities, scope, posting seal, deployment roles, and trusted synthetic funding. Operator auditing and production role provisioning remain open.
 - [ADR 0006](adr/0006-money-representation.md) finalizes symmetric minor-unit limits, scales, exact JSON, and future PostgreSQL mapping. Financial write policies and monetary persistence await their implementing phases.
@@ -96,4 +111,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-Review [Phase 3.4 — Internal transfers](phases/3.4.md) when requested. Start with the transfer posting protocol and the rules for using booked and available balances under concurrency.
+Review [Phase 3.5 — Database concurrency](phases/3.5.md) when requested. Start with the established Account and Ledger lock order and bounded whole-transaction retry after PostgreSQL aborts.

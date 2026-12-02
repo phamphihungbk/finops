@@ -18,7 +18,7 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 | --- | --- |
 | Debit equals credit for each currency in each posted entry | Implemented in Phase 3.2. Check sides, positive amounts, and composite currency keys. Seal validates both totals. An unsealed journal cannot commit. |
 | Posted entries and postings remain immutable | Implemented in Phase 3.2 by SQL mutation guards and documented restricted grants. Future corrections append compensating entries. Privileged owners can change guard definitions. |
-| One posting effect per operation | Unique business reference plus effect type. Unique original entry reference for full reversals. |
+| One posting effect per operation | Phase 3.4 uniquely binds an actor and business reference to a completed transfer and binds the transfer to one balanced journal. Future reversals will require a unique original-entry reference. |
 | Available funds never become negative | Serialize all balance-changing operations with a shared per-account locking protocol. Lock multiple rows in a stable order and validate availability using current locked values. Add row-local balance checks where applicable. |
 | Projection agrees with authoritative records | Phase 3.3 updates booked balances in the seal transaction. A read-only independent aggregate reports differences. Future holds contribute to available balance. |
 | Financial effects are atomic | Use one DB transaction for transfer state, postings, balances, idempotency, and outbox when present. Inject failures between writes and verify whole-operation rollback. |
@@ -50,3 +50,8 @@ Ledger is the authoritative source of financial postings. Each persisted posting
 ## Phase 3.3 balance guarantees
 
 Sealing applies per-account normal-side deltas in the same PostgreSQL transaction. Wide arithmetic validates the final signed Money range and customer nonnegativity before narrowing. Holds are absent, so available equals booked. A verified owner with no ledger liability receives zero, while a missing projection for a known liability is an integrity failure. Projection drift repair reads sealed history under writer exclusion and never edits the history. See [ADR 0008](adr/0008-ledger-balance-projection.md).
+
+
+## Phase 3.4 transfer guarantees
+
+Transfer and Ledger commit together. The sender's liability debit and recipient's liability credit match the exact transfer magnitude, so customer booked value is conserved within that currency. PostgreSQL validates both directions of the transfer-to-journal link at commit. A failed operation rolls back the transfer, posting effects, and any newly provisioned recipient liability. Transfer holds customer Account row locks through commit, in UUID order, and Ledger checks funds on locked projection rows. These checks complement the nonnegative and numeric-range checks in the seal trigger. A duplicate reference can cause at most one financial effect. See [ADR 0009](adr/0009-internal-transfer-transaction.md).

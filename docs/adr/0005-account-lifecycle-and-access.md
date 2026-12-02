@@ -21,3 +21,7 @@ Account creation and lifecycle changes run through Spring service transactions. 
 A conditional update could encode a transition's expected state into the SQL predicate, but would need extra work to distinguish missing rows from conflicts and keep the SQL rules aligned with the domain. Optimistic locking could add a version column and detect stale writes, with a policy for retries. A single pessimistic lock keeps the lifecycle check and write consistent without version bookkeeping. Future financial operations must choose and test a shared lock order and transaction protocol.
 
 Use offset pagination bounded to 10,000 rows of offset and 100 results per page. The customer, creation time, and ID index supports the filter and deterministic ordering. Concurrent inserts can shift page boundaries. Durable admin audit records, an operational admin identity lifecycle, and live issuer integration verification remain follow-up work.
+
+## Transfer eligibility
+
+Phase 3.4 extends the Account public API with a two-account eligibility read under row locks. PostgreSQL acquires the locks in UUID order. Transfers check the two committed states and source ownership on that transaction. Operator lifecycle changes use the same rows. See [ADR 0009](0009-internal-transfer-transaction.md).

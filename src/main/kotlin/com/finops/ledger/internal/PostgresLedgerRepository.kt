@@ -14,6 +14,7 @@ import com.finops.shared.Money
 import com.finopsdb.jooq.Tables.JOURNAL_ENTRY
 import com.finopsdb.jooq.Tables.LEDGER_ACCOUNT
 import com.finopsdb.jooq.Tables.LEDGER_POSTING
+import com.finopsdb.jooq.Tables.LOCK_TRANSFER_BALANCES
 import com.finopsdb.jooq.tables.records.JournalEntryRecord
 import com.finopsdb.jooq.tables.records.LedgerAccountRecord
 import com.finopsdb.jooq.tables.records.LedgerPostingRecord
@@ -43,6 +44,14 @@ internal class PostgresLedgerRepository(private val db: DSLContext) {
       .fetchOne()?.toAccount(),
   ) { "Simulated cash ledger account is missing" }
 
+  fun findLiability(owner: AccountId): LedgerAccount? =
+    db.selectFrom(LEDGER_ACCOUNT).where(LEDGER_ACCOUNT.CUSTOMER_ACCOUNT_ID.eq(owner.value)).fetchOne()?.toAccount()
+
+  fun lockTransferBalances(first: LedgerAccountId, second: LedgerAccountId): Map<LedgerAccountId, Long> =
+    db.selectFrom(LOCK_TRANSFER_BALANCES(first.value, second.value)).fetch().associate {
+      LedgerAccountId(checkNotNull(it.ledgerAccountId)) to checkNotNull(it.bookedMinor)
+    }
+
   fun provisionLiability(owner: AccountId, currency: Currency, now: Instant): LedgerAccount {
     val account = LedgerAccount(
       LedgerAccountId(UUID.randomUUID()),
@@ -62,9 +71,7 @@ internal class PostgresLedgerRepository(private val db: DSLContext) {
       .onConflict(LEDGER_ACCOUNT.CUSTOMER_ACCOUNT_ID)
       .doNothing()
       .execute()
-    return checkNotNull(
-      db.selectFrom(LEDGER_ACCOUNT).where(LEDGER_ACCOUNT.CUSTOMER_ACCOUNT_ID.eq(owner.value)).fetchOne()?.toAccount(),
-    )
+    return checkNotNull(findLiability(owner))
   }
 
   fun writeAndSeal(entry: JournalEntry) {
@@ -112,14 +119,6 @@ internal class PostgresLedgerRepository(private val db: DSLContext) {
         )
       }
 
-  private fun LedgerAccountRecord.toAccount(): LedgerAccount = LedgerAccount(
-    id = LedgerAccountId(checkNotNull(id)),
-    purpose = LedgerAccountPurpose.valueOf(checkNotNull(purpose)),
-    currency = Currency.fromCode(checkNotNull(currency)),
-    customerAccountId = customerAccountId?.let(::AccountId),
-    createdAt = checkNotNull(createdAt).toInstant(),
-  )
-
   private fun JournalEntryRecord.toDetails(): JournalDetails = JournalDetails(
     id = JournalEntryId(checkNotNull(id)),
     source = JournalSource.valueOf(checkNotNull(sourceType)),
@@ -136,3 +135,11 @@ internal class PostgresLedgerRepository(private val db: DSLContext) {
     amount = Money.ofMinorUnits(checkNotNull(amountMinor), Currency.fromCode(checkNotNull(currency))),
   )
 }
+
+private fun LedgerAccountRecord.toAccount(): LedgerAccount = LedgerAccount(
+  id = LedgerAccountId(checkNotNull(id)),
+  purpose = LedgerAccountPurpose.valueOf(checkNotNull(purpose)),
+  currency = Currency.fromCode(checkNotNull(currency)),
+  customerAccountId = customerAccountId?.let(::AccountId),
+  createdAt = checkNotNull(createdAt).toInstant(),
+)

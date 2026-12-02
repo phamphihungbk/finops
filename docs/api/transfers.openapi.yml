@@ -1,0 +1,257 @@
+openapi: 3.1.0
+info:
+  title: FinOps internal transfer API
+  version: 1.0.0
+  description: Test-profile contract. Normal profiles deny these routes until the outstanding activation gates are met.
+security:
+  - bearerJwt: []
+paths:
+  /api/v1/transfers:
+    post:
+      operationId: createInternalTransfer
+      description: Requires accounts:customer scope and source account ownership.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferRequest'
+      responses:
+        '201':
+          description: The transfer and its balanced journal committed.
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transfer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The reference is already used by this initiator. The problem code distinguishes duplicate and conflicting requests.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          description: Invalid amount, equal accounts, ineligible accounts, incompatible currency, insufficient funds, or balance range.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/Failure'
+        '503':
+          $ref: '#/components/responses/TransactionUnavailable'
+  /api/v1/transfers/{transferId}:
+    get:
+      operationId: getInternalTransfer
+      description: Requires accounts:customer scope. Either participant may retrieve a committed transfer.
+      parameters:
+        - name: transferId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Transfer visible to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transfer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/Failure'
+        '503':
+          $ref: '#/components/responses/TransactionUnavailable'
+  /api/v1/accounts/{accountId}/transfers:
+    get:
+      operationId: listInternalTransfersForAccount
+      description: Requires accounts:customer scope and account ownership. Sorts by completion timestamp descending and UUID descending.
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+            maximum: 10000
+      responses:
+        '200':
+          description: A page of incoming and outgoing completed transfers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/Failure'
+        '503':
+          $ref: '#/components/responses/TransactionUnavailable'
+components:
+  securitySchemes:
+    bearerJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Invalid JSON, identifier, exact decimal string, currency code, or pagination parameter.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: A valid JWT is required.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: A customer identity and scope are required.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: The requested resource is absent or not visible to the caller.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Failure:
+      description: An unexpected operation failure.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TransactionUnavailable:
+      description: PostgreSQL aborted the transaction with deadlock, serialization, or lock-timeout SQLSTATE.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    TransferRequest:
+      type: object
+      required: [sourceAccountId, destinationAccountId, amount, currency, reference]
+      properties:
+        sourceAccountId:
+          type: string
+          format: uuid
+        destinationAccountId:
+          type: string
+          format: uuid
+        amount:
+          type: string
+          description: Exact positive decimal in currency units, representable as signed 64-bit minor units.
+          examples: ['30.00']
+        currency:
+          type: string
+          enum: [EUR, JPY, KWD]
+          description: Account transfers currently support EUR. A recognized currency differing from the accounts is a business rejection.
+        reference:
+          type: string
+          format: uuid
+          description: Stable business reference unique per initiating customer.
+    Transfer:
+      type: object
+      required: [id, sourceAccountId, destinationAccountId, amount, currency, status, createdAt, completedAt, reference, direction]
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceAccountId:
+          type: [string, 'null']
+          format: uuid
+          description: Reads mask this value for viewers who do not own the account.
+        destinationAccountId:
+          type: [string, 'null']
+          format: uuid
+          description: Reads mask this value for viewers who do not own the account.
+        amount:
+          type: string
+          examples: ['30.00']
+        currency:
+          type: string
+          const: EUR
+        status:
+          type: string
+          const: COMPLETED
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        reference:
+          type: [string, 'null']
+          format: uuid
+          description: Present for the initiating customer.
+        direction:
+          enum: [INCOMING, OUTGOING, BETWEEN_OWN_ACCOUNTS, null]
+          description: Null on creation. History uses direction relative to the requested account.
+    TransferPage:
+      type: object
+      required: [items, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Transfer'
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    Problem:
+      type: object
+      required: [type, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          examples: ['urn:finops:problem:insufficient-funds']
+        status:
+          type: integer
+        detail:
+          type: string

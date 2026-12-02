@@ -199,6 +199,115 @@ class AccountApiIntegrationTest @Autowired constructor(
     }
   }
 
+  @Test
+  fun `transfer HTTP commits and exposes only owned accounts and authorized history`() {
+    val source = activatedAccount(customer)
+    val recipient = activatedAccount(other)
+    fund(source)
+    val body = transferBody(source, recipient)
+    val created = request(HttpMethod.POST, "/api/v1/transfers", customer, body)
+    assertThat(created.statusCode).isEqualTo(HttpStatus.CREATED)
+    assertThat(created.body?.path("amount")?.textValue()).isEqualTo("30.00")
+    assertThat(created.body?.path("status")?.textValue()).isEqualTo("COMPLETED")
+    assertBalance(request(HttpMethod.GET, "$source/balance", customer), pathId(source), "70.00")
+    assertBalance(request(HttpMethod.GET, "$recipient/balance", other), pathId(recipient), "30.00")
+    val detail = checkNotNull(created.headers.location).path
+    assertThat(request(HttpMethod.GET, detail, customer).body?.path("destinationAccountId")?.isNull).isTrue()
+    val incoming = request(HttpMethod.GET, detail, other)
+    assertThat(incoming.statusCode).isEqualTo(HttpStatus.OK)
+    assertThat(incoming.body?.path("sourceAccountId")?.isNull).isTrue()
+    assertThat(incoming.body?.path("reference")?.isNull).isTrue()
+    assertProblem(
+      request(HttpMethod.GET, detail, token(UUID.randomUUID().toString())),
+      HttpStatus.NOT_FOUND,
+      "transfer-not-found",
+    )
+    assertProblem(request(HttpMethod.GET, "$source/transfers", other), HttpStatus.NOT_FOUND, "account-not-found")
+    val next = request(HttpMethod.POST, "/api/v1/transfers", customer, transferBody(source, recipient))
+    assertThat(next.statusCode).isEqualTo(HttpStatus.CREATED)
+    val page = request(HttpMethod.GET, "$recipient/transfers?limit=1", other).body
+    val later = request(HttpMethod.GET, "$recipient/transfers?limit=1&offset=1", other).body
+    assertThat(page?.path("hasMore")?.asBoolean()).isTrue()
+    assertThat(page?.path("items")?.get(0)?.path("id")).isEqualTo(next.body?.path("id"))
+    assertThat(later?.path("items")?.get(0)?.path("id")).isEqualTo(created.body?.path("id"))
+    assertThat(later?.path("items")?.get(0)?.path("direction")?.asText()).isEqualTo("INCOMING")
+  }
+
+  @Test
+  fun `transfer HTTP validates identity exact amounts and sufficient funds`() {
+    val source = activatedAccount(customer)
+    val destination = activatedAccount(other)
+    fund(source)
+    val endpoint = "/api/v1/transfers"
+    val body = transferBody(source, destination)
+    assertProblem(request(HttpMethod.POST, endpoint, null, body), HttpStatus.UNAUTHORIZED, "authentication-required")
+    assertProblem(request(HttpMethod.POST, endpoint, admin, body), HttpStatus.FORBIDDEN, "access-denied")
+    assertProblem(request(HttpMethod.POST, endpoint, other, body), HttpStatus.NOT_FOUND, "source-not-found")
+    assertProblem(
+      request(HttpMethod.POST, endpoint, customer, body.replace("\"30.00\"", "30")),
+      HttpStatus.BAD_REQUEST,
+      "invalid-request",
+    )
+    assertProblem(
+      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "0.001")),
+      HttpStatus.BAD_REQUEST,
+      "invalid-request",
+    )
+    assertProblem(
+      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "0.00")),
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      "invalid-amount",
+    )
+    assertProblem(
+      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "101.00")),
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      "insufficient-funds",
+    )
+  }
+
+  @Test
+  fun `transfer HTTP distinguishes duplicate and conflicting canonical amounts`() {
+    val source = activatedAccount(customer)
+    val destination = activatedAccount(other)
+    fund(source)
+    val endpoint = "/api/v1/transfers"
+    val body = transferBody(source, destination)
+    assertThat(request(HttpMethod.POST, endpoint, customer, body).statusCode).isEqualTo(HttpStatus.CREATED)
+    assertProblem(
+      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "30")),
+      HttpStatus.CONFLICT,
+      "duplicate-reference",
+    )
+    assertProblem(
+      request(HttpMethod.POST, endpoint, customer, body.replace("30.00", "31.00")),
+      HttpStatus.CONFLICT,
+      "conflicting-reference",
+    )
+    assertProblem(
+      request(HttpMethod.GET, "$source/transfers?offset=10001", customer),
+      HttpStatus.BAD_REQUEST,
+      "invalid-request",
+    )
+  }
+
+  private fun activatedAccount(bearer: String): String {
+    val opened = request(HttpMethod.POST, root, bearer, """{"currency":"EUR"}""")
+    val path = checkNotNull(opened.headers.location).path
+    assertState(request(HttpMethod.POST, "$path/activate", admin), "ACTIVE")
+    return path
+  }
+
+  private fun fund(path: String) {
+    val result = ledger.fund(AccountId(pathId(path)), Money.of("100.00", Currency.EUR), UUID.randomUUID())
+    assertThat(result).isInstanceOf(FundingResult.Posted::class.java)
+  }
+
+  private fun transferBody(source: String, destination: String): String =
+    """{"sourceAccountId":"${pathId(source)}","destinationAccountId":"${pathId(destination)}",
+      "amount":"30.00","currency":"EUR","reference":"${UUID.randomUUID()}"}"""
+
+  private fun pathId(account: String): UUID = UUID.fromString(account.substringAfterLast('/'))
+
   private fun assertBalance(response: ResponseEntity<JsonNode>, id: UUID, amount: String) {
     assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
     assertThat(response.body?.path("accountId")?.asText()).isEqualTo(id.toString())

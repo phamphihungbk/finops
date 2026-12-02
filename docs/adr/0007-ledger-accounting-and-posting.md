@@ -37,3 +37,7 @@ Trusted application code can fund a customer or query posted journals and ordere
 An application-only check leaves direct SQL outside the balancing guarantee. A restricted stored procedure can centralize writes but adds routine-level privileges and embeds more orchestration in database code. The seal approach preserves explicit jOOQ writes while enforcing committed integrity independently. Eager customer-linked provisioning would couple Account creation to Ledger or require lifecycle events. Lazy provisioning supports current and existing customers with one dependency direction.
 
 Phase 3.3 attaches a synchronous balance update to the existing seal and adds owner-only balance reads. See [ADR 0008](0008-ledger-balance-projection.md).
+
+## Internal transfer source
+
+Phase 3.4 adds an internal transfer source. It carries the transfer UUID as its journal business reference. Only one debit and one credit on distinct customer deposit liabilities can seal. V5 checks debit, credit, owner, currency, and journal linkage against the Transfer record. See [ADR 0009](0009-internal-transfer-transaction.md).

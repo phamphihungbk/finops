@@ -8,7 +8,7 @@ Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce 
 | --- | --- | --- |
 | account | Owner, currency, lifecycle, eligibility | shared |
 | ledger | Ledger accounts, journal, postings, balance projections, reservations | account, shared |
-| transfer | Transfer state, history, request idempotency, orchestration | account, ledger, outbox from 4.1, risk from 6.2 if applied |
+| transfer | Transfer state, history, orchestration, request idempotency from 3.6 | account, ledger, shared, outbox from 4.1, risk from 6.2 if applied |
 | payment | Payment state, provider adapter, recovery, provider idempotency | account, ledger, outbox, risk from 6.2 |
 | outbox | Durable event records, claims, retry metadata, Kafka publisher | shared |
 | reconciliation | Provider/internal comparisons, reports, run history | payment, ledger |
@@ -21,7 +21,7 @@ Additional modules can use shared value types where necessary. Module callers us
 
 ## Write and recovery paths
 
-- Transfers use a synchronous orchestration transaction. Validate eligibility under the chosen transaction protocol, lock balance rows in a deterministic order, write balanced postings and projections, and commit transfer state with its idempotency result. Starting in 4.1, append the outbox record in the same commit.
+- Transfers use a synchronous orchestration transaction. Validate eligibility under the chosen transaction protocol, lock balance rows in a deterministic order, write balanced postings and projections, and commit the transfer state. Phase 3.6 adds the idempotency result. Starting in 4.1, append the outbox record in the same commit.
 - Keep the transaction on an intercepted Spring entry point or use an explicit transaction template. Verify jOOQ uses the same transaction-bound connection. Business rejections must occur before financial mutations or use a boundary that rolls back those mutations. Name the rollback policy and test it.
 - Publish outbox claims through short database transactions. Call Kafka outside those transactions. Mark a publication complete only after broker acknowledgment. Expired claims recover after crashes and can redeliver the same event ID.
 - Payments persist intent and reservation changes in short transactions. Call the provider outside the transaction. Apply a confirmed outcome in another transaction with guarded transitions and unique financial effect identities. Query provider status or reconcile ambiguous outcomes.
@@ -58,3 +58,10 @@ A Spring transaction claims the reference, provisions any liability, and assembl
 ## Phase 3.3 ledger balance projection
 
 PostgreSQL maintains one booked balance per ledger account. V4 backfills existing accounts from sealed history and provisions zero rows for new ledger accounts. Sealing updates projections in the journal transaction using wide deltas and ordered row locks. Ledger retains ownership of postings and projection writes. Account exposes an owner-and-currency query to Ledger, preserving the existing dependency direction. The owner-only endpoint derives availability from booked because holds are absent. Privileged maintenance verifies or rebuilds projections against authoritative postings. See [ADR 0008](adr/0008-ledger-balance-projection.md).
+
+
+## Phase 3.4 transfer module
+
+Transfer owns immutable completed records and authorized reads. The application service opens one Read Committed transaction through a template. Account locks both customer rows in PostgreSQL UUID order and exposes their owner, currency, and eligibility. Ledger obtains both liability balance locks in ledger UUID order and checks funds and overflow before sealing the debit and credit. The previous projection trigger handles both sides of the booked change. Deferred constraints link each transfer to its exact sealed journal at commit.
+
+Transfer uses the Account and Ledger public APIs. Account remains independent of both financial modules. The database link checks ensure that ordinary SQL writers cannot commit an orphan or a mismatched journal. The actor-scoped business reference protects one financial effect. The test-only HTTP adapter enforces ownership of the source and redacts counterparty fields in history. See [ADR 0009](adr/0009-internal-transfer-transaction.md) and the [OpenAPI contract](api/transfers.openapi.yml).

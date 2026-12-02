@@ -10,6 +10,8 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
+import org.springframework.core.env.Environment
+import org.springframework.core.env.Profiles
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
@@ -30,7 +32,7 @@ import org.springframework.security.web.access.AccessDeniedHandler
 private const val HS256_MIN_KEY_BYTES = 32
 
 @Configuration(proxyBeanMethods = false)
-internal class ApiSecurity(private val json: ObjectMapper) {
+internal class ApiSecurity(private val json: ObjectMapper, private val environment: Environment) {
   @Bean
   fun apiSecurityFilterChain(http: HttpSecurity): SecurityFilterChain {
     val unauthorized = AuthenticationEntryPoint { _, response, _ ->
@@ -55,7 +57,12 @@ internal class ApiSecurity(private val json: ObjectMapper) {
             "/api/v1/accounts/*/block",
             "/api/v1/accounts/*/unblock",
           ).hasAuthority("SCOPE_accounts:admin")
-          .anyRequest().denyAll()
+        if (environment.acceptsProfiles(Profiles.of("test"))) {
+          it.requestMatchers(HttpMethod.POST, "/api/v1/transfers").hasAuthority("SCOPE_accounts:customer")
+            .requestMatchers(HttpMethod.GET, "/api/v1/transfers/*", "/api/v1/accounts/*/transfers")
+            .hasAuthority("SCOPE_accounts:customer")
+        }
+        it.anyRequest().denyAll()
       }
       .exceptionHandling { it.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden) }
       .oauth2ResourceServer {

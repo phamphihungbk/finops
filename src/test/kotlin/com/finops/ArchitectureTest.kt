@@ -5,12 +5,16 @@ import com.finops.account.AccountOwnership
 import com.finops.account.internal.AccountController
 import com.finops.account.internal.PostgresAccountRepository
 import com.finops.ledger.LedgerService
+import com.finops.ledger.LedgerTransfers
 import com.finops.ledger.internal.AccountBalanceController
 import com.finops.ledger.internal.LedgerBalanceQuery
 import com.finops.ledger.internal.PostgresLedgerRepository
 import com.finops.shared.Currency
 import com.finops.shared.Money
 import com.finops.shared.internal.MoneyJson
+import com.finops.transfer.TransferService
+import com.finops.transfer.internal.PostgresTransferRepository
+import com.finops.transfer.internal.TransferController
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.modulith.core.ApplicationModules
@@ -35,6 +39,18 @@ class ArchitectureTest {
     assertThat(ledger.isExposed(AccountBalanceController::class.java)).isFalse()
     assertThat(ledger.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
       .containsOnly("account", "shared")
+    assertThat(ledger.isExposed(LedgerTransfers::class.java)).isTrue()
     modules.verify()
+  }
+
+  @Test
+  fun `transfer uses public account ledger and money APIs`() {
+    val modules = ApplicationModules.of(FinOpsApplication::class.java)
+    val transfer = modules.getModuleByName("transfer").orElseThrow()
+    assertThat(transfer.isExposed(TransferService::class.java)).isTrue()
+    assertThat(transfer.isExposed(PostgresTransferRepository::class.java)).isFalse()
+    assertThat(transfer.isExposed(TransferController::class.java)).isFalse()
+    assertThat(transfer.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
+      .containsOnly("account", "ledger", "shared")
   }
 }

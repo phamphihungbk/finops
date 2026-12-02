@@ -45,6 +45,16 @@ curl -fsS http://127.0.0.1:8080/api/v1/accounts \
 
 Use the returned `Location` and the admin token to activate the account with `POST {Location}/activate`. Admins can also block and unblock accounts. The [OpenAPI contract](docs/api/accounts.openapi.yml) covers roles, pagination and errors. Closure awaits financial checks. Outside local and test, supply `FINOPS_AUTH_ISSUER_URI` and `FINOPS_AUTH_AUDIENCE` for a trusted issuer that grants the documented scopes. Use TLS and keep the local signing key out of shared systems.
 
+## Internal transfers
+
+Phase 3.4 provides atomic EUR transfers between active accounts, source ownership checks, duplicate-reference protection, and participant history. The [HTTP contract](docs/api/transfers.openapi.yml) is tested with synthetic customer identities. The local profile denies the routes while the Phase 3.5 and 3.6 activation gates remain open.
+
+```sh
+./gradlew test --tests '*Transfer*Test' --tests '*AccountApiIntegrationTest'
+```
+
+See the [transfer walkthrough, exercises, and knowledge check](docs/learning/phase-03.4-internal-transfers.md).
+
 ## Verify
 
 ```sh

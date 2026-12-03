@@ -1,6 +1,5 @@
 package com.finops.transfer
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.finops.account.AccountEligibility
 import com.finops.account.AccountOwnership
 import com.finops.account.CustomerId
@@ -11,14 +10,13 @@ import com.finops.ledger.JournalSource
 import com.finops.ledger.LedgerTransferRejected
 import com.finops.ledger.LedgerTransferRejection
 import com.finops.ledger.LedgerTransfers
+import com.finops.outbox.OutboxAppender
+import com.finops.outbox.OutboxEvent
 import com.finops.transfer.TransferResult.Rejection
-import com.finops.transfer.internal.FINGERPRINT_VERSION
 import com.finops.transfer.internal.PostgresTransferRepository
 import com.finops.transfer.internal.TransferCollision
-import com.finops.transfer.internal.TransferReplay
 import com.finops.transfer.internal.TransferTransaction
 import com.finops.transfer.internal.fingerprint
-import com.finops.transfer.internal.snapshot
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -34,7 +32,7 @@ class TransferService internal constructor(
   private val transfers: PostgresTransferRepository,
   manager: PlatformTransactionManager,
   private val ownership: AccountOwnership,
-  private val json: ObjectMapper,
+  private val outbox: OutboxAppender,
 ) {
   private val transaction = TransferTransaction(manager)
 
@@ -80,9 +78,9 @@ class TransferService internal constructor(
   private fun post(actor: CustomerId, command: TransferCommand, key: UUID): TransferResult {
     val now = Instant.now().truncatedTo(ChronoUnit.MICROS)
     val transfer = Transfer(TransferId(UUID.randomUUID()), command, actor, JournalEntryId(UUID.randomUUID()), now, now)
-    val response = transfer.snapshot(json)
-    val replay = TransferReplay(key, FINGERPRINT_VERSION, command.fingerprint(FINGERPRINT_VERSION), response)
-    if (!transfers.claim(transfer, replay)) {
+    val event = OutboxEvent(UUID.randomUUID(), "TransferCompleted", 1, transfer.id.value, transfer.completedAt)
+    val response = transfers.claim(transfer, key, event.eventId)
+    if (response == null) {
       val existing = checkNotNull(transfers.findCollision(actor, command.reference, key)) {
         "Transfer insert failed without a reference or key collision"
       }
@@ -101,6 +99,7 @@ class TransferService internal constructor(
         now,
       ),
     )
+    outbox.append(event)
     return TransferResult.Completed(transfer, response, replayed = false)
   }
 

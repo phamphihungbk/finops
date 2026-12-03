@@ -289,6 +289,7 @@ internal class TransferIntegrationTest @Autowired constructor(
     val journalId = UUID.randomUUID()
     transactions.executeWithoutResult {
       insertHistorical(historical, id, journalId, key, posted.id.value)
+      insertCompletionEvent(id)
       stageJournal(posted.journalId.value, id, journalId)
     }
     val replay = transfers.submit(actor, historical, key) as TransferResult.Completed
@@ -309,12 +310,12 @@ internal class TransferIntegrationTest @Autowired constructor(
       insert into finops.transfer
         (id, source_account_id, destination_account_id, amount_minor, currency, initiated_by,
          business_reference, status, created_at, completed_at, journal_entry_id, idempotency_key,
-         fingerprint_version, request_fingerprint, replay_http_status, replay_location, replay_body)
+         fingerprint_version, request_fingerprint, replay_http_status, replay_location, replay_body, expected_event_id)
       select f.id, t.source_account_id, t.destination_account_id, t.amount_minor, t.currency, t.initiated_by,
         f.reference, t.status, '2000-01-01T00:00:00Z'::timestamptz, '2000-01-01T00:00:00Z'::timestamptz,
         f.journal, f.request_key, t.fingerprint_version, f.fingerprint, t.replay_http_status,
         '/api/v1/transfers/' || f.id, t.replay_body || jsonb_build_object(
-          'id', f.id, 'reference', f.reference, 'createdAt', '2000-01-01T00:00:00Z', 'completedAt', '2000-01-01T00:00:00Z')
+          'id', f.id, 'reference', f.reference, 'createdAt', '2000-01-01T00:00:00Z', 'completedAt', '2000-01-01T00:00:00Z'), gen_random_uuid()
       from finops.transfer t cross join fixture f where t.id = ?
       """.trimIndent(),
       id,
@@ -414,21 +415,34 @@ internal class TransferIntegrationTest @Autowired constructor(
     }
   }
 
-  private fun insertTransfer(command: TransferCommand, id: UUID, journal: UUID) = jdbc.update(
-    """
+  private fun insertTransfer(command: TransferCommand, id: UUID, journal: UUID) {
+    jdbc.update(
+      """
     insert into finops.transfer
       (id, source_account_id, destination_account_id, amount_minor, currency, initiated_by,
-       business_reference, status, created_at, completed_at, journal_entry_id)
-    values (?, ?, ?, ?, 'EUR', ?, ?, 'COMPLETED', now(), now(), ?)
-    """.trimIndent(),
-    id,
-    command.source.value,
-    command.destination.value,
-    command.amount.minorUnits,
-    actor.value,
-    command.reference,
-    journal,
-  )
+       business_reference, status, created_at, completed_at, journal_entry_id, expected_event_id)
+    values (?, ?, ?, ?, 'EUR', ?, ?, 'COMPLETED', now(), now(), ?, gen_random_uuid())
+      """.trimIndent(),
+      id,
+      command.source.value,
+      command.destination.value,
+      command.amount.minorUnits,
+      actor.value,
+      command.reference,
+      journal,
+    )
+    insertCompletionEvent(id)
+  }
+
+  private fun insertCompletionEvent(transferId: UUID) {
+    jdbc.update(
+      """
+      insert into finops.outbox_event (event_id, event_type, schema_version, transfer_id, occurred_at)
+      select expected_event_id, 'TransferCompleted', 1, id, completed_at from finops.transfer where id = ?
+      """.trimIndent(),
+      transferId,
+    )
+  }
 
   private fun stageJournal(original: UUID, reference: UUID, id: UUID) {
     jdbc.update(

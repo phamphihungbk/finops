@@ -32,6 +32,7 @@ internal class SnapshotReader(source: DataSource) {
         rows("ledger_posting", "journal_entry_id, line_number"),
         rows("transfer", "id"),
         rows("transfer_reversal", "id"),
+        rows("outbox_event", "event_id"),
       )
     },
   )
@@ -47,6 +48,7 @@ internal data class InvariantSnapshot(
   val postings: List<Row>,
   val transfers: List<Row>,
   val reversals: List<Row>,
+  val events: List<Row>,
 ) {
   fun ledgerAccount(customer: UUID?): UUID? = accounts.singleOrNull { it["customer_account_id"] == customer }?.id()
 
@@ -98,6 +100,7 @@ internal data class InvariantSnapshot(
       previous.postings to postings,
       previous.transfers to transfers,
       previous.reversals to reversals,
+      previous.events to events,
     )) {
       assertTrue(current.toHashSet().containsAll(existing), "Earlier financial history was changed")
     }

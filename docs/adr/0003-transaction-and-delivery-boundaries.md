@@ -7,3 +7,5 @@ Use synchronous JDBC and Spring transaction management for financial writes. Beg
 Commit journal, projection, and initiating operation state together. Add the event to that commit once the outbox exists. Direct broker sends would leave a failure window between database commit and message delivery. Send from a recoverable outbox and persist consumer deduplication with the effect.
 
 Keep all external calls outside financial database transactions. A provider timeout leaves settlement uncertain. Persist payment intent and active holds before calling out, then apply confirmed outcomes in a new transaction. Resolve uncertainty with provider status and reconciliation. Use one stable provider key across attempts.
+
+[ADR 0013](0013-transactional-outbox.md) applies this boundary to the transfer completion outbox and defines the PostgreSQL claim and acknowledgment rules.

@@ -1,5 +1,6 @@
 package com.finops.transfer.internal
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.finops.account.AccountId
 import com.finops.account.CustomerId
 import com.finops.ledger.JournalEntryId
@@ -19,27 +20,33 @@ import org.jooq.impl.DSL
 import org.springframework.stereotype.Repository
 
 @Repository
-internal class PostgresTransferRepository(private val db: DSLContext) {
-  fun claim(transfer: Transfer, replay: TransferReplay): Boolean = db.insertInto(TRANSFER)
-    .set(TRANSFER.ID, transfer.id.value)
-    .set(TRANSFER.SOURCE_ACCOUNT_ID, transfer.command.source.value)
-    .set(TRANSFER.DESTINATION_ACCOUNT_ID, transfer.command.destination.value)
-    .set(TRANSFER.AMOUNT_MINOR, transfer.command.amount.minorUnits)
-    .set(TRANSFER.CURRENCY, transfer.command.amount.currency.code)
-    .set(TRANSFER.INITIATED_BY, transfer.initiatedBy.value)
-    .set(TRANSFER.BUSINESS_REFERENCE, transfer.command.reference)
-    .set(TRANSFER.STATUS, transfer.status.name)
-    .set(TRANSFER.CREATED_AT, transfer.createdAt.atOffset(ZoneOffset.UTC))
-    .set(TRANSFER.COMPLETED_AT, transfer.completedAt.atOffset(ZoneOffset.UTC))
-    .set(TRANSFER.JOURNAL_ENTRY_ID, transfer.journalId.value)
-    .set(TRANSFER.IDEMPOTENCY_KEY, replay.key)
-    .set(TRANSFER.FINGERPRINT_VERSION, replay.version)
-    .set(TRANSFER.REQUEST_FINGERPRINT, replay.fingerprint)
-    .set(TRANSFER.REPLAY_HTTP_STATUS, replay.response.status.toShort())
-    .set(TRANSFER.REPLAY_LOCATION, replay.response.location)
-    .set(TRANSFER.REPLAY_BODY, JSONB.valueOf(replay.response.body))
-    .onConflictDoNothing()
-    .execute() == 1
+internal class PostgresTransferRepository(private val db: DSLContext, private val json: ObjectMapper) {
+  fun claim(transfer: Transfer, key: UUID, expectedEventId: UUID): TransferCreationResponse? {
+    val response = transfer.snapshot(json)
+    val fingerprint = transfer.command.fingerprint(FINGERPRINT_VERSION)
+    val inserted = db.insertInto(TRANSFER)
+      .set(TRANSFER.ID, transfer.id.value)
+      .set(TRANSFER.EXPECTED_EVENT_ID, expectedEventId)
+      .set(TRANSFER.SOURCE_ACCOUNT_ID, transfer.command.source.value)
+      .set(TRANSFER.DESTINATION_ACCOUNT_ID, transfer.command.destination.value)
+      .set(TRANSFER.AMOUNT_MINOR, transfer.command.amount.minorUnits)
+      .set(TRANSFER.CURRENCY, transfer.command.amount.currency.code)
+      .set(TRANSFER.INITIATED_BY, transfer.initiatedBy.value)
+      .set(TRANSFER.BUSINESS_REFERENCE, transfer.command.reference)
+      .set(TRANSFER.STATUS, transfer.status.name)
+      .set(TRANSFER.CREATED_AT, transfer.createdAt.atOffset(ZoneOffset.UTC))
+      .set(TRANSFER.COMPLETED_AT, transfer.completedAt.atOffset(ZoneOffset.UTC))
+      .set(TRANSFER.JOURNAL_ENTRY_ID, transfer.journalId.value)
+      .set(TRANSFER.IDEMPOTENCY_KEY, key)
+      .set(TRANSFER.FINGERPRINT_VERSION, FINGERPRINT_VERSION)
+      .set(TRANSFER.REQUEST_FINGERPRINT, fingerprint)
+      .set(TRANSFER.REPLAY_HTTP_STATUS, response.status.toShort())
+      .set(TRANSFER.REPLAY_LOCATION, response.location)
+      .set(TRANSFER.REPLAY_BODY, JSONB.valueOf(response.body))
+      .onConflictDoNothing()
+      .execute() == 1
+    return response.takeIf { inserted }
+  }
 
   fun findCollision(customer: CustomerId, reference: UUID, key: UUID): TransferCollision? = db.selectFrom(TRANSFER)
     .where(TRANSFER.INITIATED_BY.eq(customer.value))

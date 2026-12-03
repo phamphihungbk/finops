@@ -9,6 +9,8 @@ import com.finops.ledger.LedgerTransfers
 import com.finops.ledger.internal.AccountBalanceController
 import com.finops.ledger.internal.LedgerBalanceQuery
 import com.finops.ledger.internal.PostgresLedgerRepository
+import com.finops.outbox.OutboxAppender
+import com.finops.outbox.internal.OutboxWorker
 import com.finops.shared.Currency
 import com.finops.shared.Money
 import com.finops.shared.internal.MoneyJson
@@ -44,13 +46,19 @@ class ArchitectureTest {
   }
 
   @Test
-  fun `transfer uses public account ledger and money APIs`() {
+  fun `transfer uses public account ledger shared and outbox APIs`() {
     val modules = ApplicationModules.of(FinOpsApplication::class.java)
     val transfer = modules.getModuleByName("transfer").orElseThrow()
     assertThat(transfer.isExposed(TransferService::class.java)).isTrue()
     assertThat(transfer.isExposed(PostgresTransferRepository::class.java)).isFalse()
     assertThat(transfer.isExposed(TransferController::class.java)).isFalse()
     assertThat(transfer.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
-      .containsOnly("account", "ledger", "shared")
+      .containsOnly("account", "ledger", "outbox", "shared")
+    val outbox = modules.getModuleByName("outbox").orElseThrow()
+    assertThat(outbox.isExposed(OutboxAppender::class.java)).isTrue()
+    assertThat(outbox.isExposed(OutboxWorker::class.java)).isFalse()
+    assertThat(outbox.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
+      .isEmpty()
+    modules.verify()
   }
 }

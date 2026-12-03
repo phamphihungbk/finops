@@ -74,3 +74,7 @@ Transfer retains the Account-then-Ledger lock protocol. Each attempt owns a Read
 ## Phase 3.6 transfer idempotency
 
 Transfer stores the customer-scoped key, versioned fingerprint, and original response on the immutable transfer row. Replay shares the transaction and ownership boundary and performs no additional posting. Rejected transfers leave the key available. Transfer routes default to denied outside the test profile and can be activated in verified environments with `finops.transfers.enabled`. See [ADR 0011](adr/0011-transfer-idempotent-replay.md).
+
+## Phase 4.1 transactional outbox
+
+Transfer writes its completion event through the Outbox append API in the existing financial transaction. Reciprocal PostgreSQL constraints enforce one matching event on every new transfer. Outbox owns event persistence and the guarded claim and acknowledgment operations. These operations commit in independent, short Read Committed transactions, leaving delivery outside the database transaction. Phase 4.1 uses explicit PostgreSQL test workers. See [ADR 0013](adr/0013-transactional-outbox.md) and the [cutover plan](phases/4.1.md#cutover).

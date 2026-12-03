@@ -104,6 +104,7 @@ internal class InvariantHistory(
     assertEquals(initial.journals.size + model.effects.size, state.journals.size, "One journal per effect")
     assertEquals(initial.postings.size + model.effects.size * 2, state.postings.size, "Two lines per effect")
     assertEquals(initial.transfers.size + committed.keys.count { it is FinancialCommand.Send }, state.transfers.size)
+    assertEquals(initial.events.size + committed.keys.count { it is FinancialCommand.Send }, state.events.size)
     assertEquals(initial.reversals.size + committed.keys.count { it is FinancialCommand.Reverse }, state.reversals.size)
     val provisioned = model.effects.flatMap { it.legs }.map { it.account }.toSet() - CASH
     assertEquals(
@@ -169,6 +170,13 @@ internal class InvariantHistory(
     assertEquals(identity("transfer-key", command.key), row["idempotency_key"])
     checkNotNull(row["replay_body"])
     assertEquals(originals.getValue(command.reference).journalId.value, row["journal_entry_id"])
+    val event = state.events.single { it.id("transfer_id") == id }
+    assertEquals(row["expected_event_id"], event["event_id"])
+    assertEquals(row["completed_at"], event["occurred_at"])
+    assertEquals("TransferCompleted", event["event_type"])
+    assertEquals(1, (event["schema_version"] as Number).toInt())
+    assertEquals(null, event["lease_token"])
+    assertEquals(null, event["published_at"])
     return row.id("journal_entry_id")
   }
 

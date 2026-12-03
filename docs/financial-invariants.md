@@ -65,3 +65,7 @@ An authorized admin can append one exact inverse journal within seven elapsed da
 ## Phase 3.8 verification
 
 Seeded mixed histories and controlled PostgreSQL schedules verify existing funding, transfer, and reversal guarantees together. The test suite compares a command model with committed effects and independently reconstructs projected balances from sealed postings. It also checks failed attempts through a separate JDBC session and verifies that a competing duplicate and retry commit one effect. See the [acceptance evidence](phases/3.8.md#acceptance-evidence), [ADR 0010](adr/0010-postgresql-transfer-concurrency.md), [ADR 0011](adr/0011-transfer-idempotent-replay.md), and [ADR 0012](adr/0012-transfer-reversals.md).
+
+## Phase 4.1 outbox guarantee
+
+Each new internal transfer must commit one `TransferCompleted` v1 event with the matching expected event ID and completion instant. PostgreSQL rejects missing, orphaned, duplicate, or mismatched events even for permitted SQL writers. Transfer replays, rejections, funding, and reversals produce no completion event. Publication claims and acknowledgments operate on committed outbox rows in separate short transactions. See [ADR 0013](adr/0013-transactional-outbox.md).

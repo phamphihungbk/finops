@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.8 financial invariant verification is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
+Phase 4.1 transactional outbox is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -17,11 +17,32 @@ Phase 3.8 financial invariant verification is implementation-complete and was ar
 | [3.6 — Transfer idempotency](phases/3.6.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.6-transfer-idempotency.md) available. Learner evidence pending. |
 | [3.7 — Transfer reversals](phases/3.7.md) | Complete. Archived on 2026-12-02. See the [canonical spec](../openspec/specs/transfer-reversals/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.7-transfer-reversals.md) available. Learner evidence pending. |
 | [3.8 — Financial invariant verification](phases/3.8.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/financial-invariant-verification/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.8-financial-invariant-verification.md) available. Learner evidence pending. |
-| 4–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [4.1 — Transactional outbox](phases/4.1.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/transactional-outbox/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-04.1-transactional-outbox.md) available. Learner evidence pending. |
+| 4.2–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 4.1 verification
+
+The [OpenSpec design](../openspec/changes/archive/2026-12-03-phase-4-1-transactional-outbox/design.md) implements the event boundary in [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md). The [phase evidence map](phases/4.1.md#acceptance-evidence-map) links the 16 acceptance scenarios to PostgreSQL and architecture tests.
+
+| Check | Observed result |
+| --- | --- |
+| Focused worker and transfer checks | 63 tests and Detekt passed on rerun. The first combined run passed all 10 outbox tests but timed out starting the database for the Phase 3.8 suite. The clean build and focused rerun both passed that suite. |
+| Clean build | `./gradlew --no-daemon clean build` passed on Corretto 21.0.13.1 and PostgreSQL 17.12. All 147 tests passed with zero failures, errors, or skips, including 10 outbox tests and all 7 Phase 3.8 regressions. Flyway V1–V8, jOOQ generation, Java and Kotlin compilation, ktlint, Detekt, and Modulith verification passed. The pre-archive clean build repeated all 147 tests with the same result. |
+| Claim plan | On a fresh disposable PostgreSQL schema, `EXPLAIN (COSTS OFF)` for the bounded claim selection with sequential scans disabled used the partial unpublished index, followed by sorting, row locking, and the limit. This checks index eligibility and provides no throughput estimate. |
+| OpenSpec | `openspec validate --all --strict` passed all five items. At archive all 10 tasks were complete. The [canonical spec](../openspec/specs/transactional-outbox/spec.md) contains all five requirements and 16 scenarios from the reviewed delta. Strict validation of main specs and archived changes passed. |
+
+### Independent review handoff
+
+| Area | Source |
+| --- | --- |
+| Kotlin/JVM, event identity, and financial atomicity | Review the [Transfer write path](../src/main/kotlin/com/finops/transfer/TransferService.kt), [replay and event IDs persisted together](../src/main/kotlin/com/finops/transfer/internal/PostgresTransferRepository.kt), and [transaction-required append](../src/main/kotlin/com/finops/outbox/OutboxAppender.kt). |
+| PostgreSQL constraints, authorization, and cutover | Review the [migration](../src/main/resources/db/migration/V8__transactional_outbox.sql), [runtime grants](../scripts/grant-outbox-runtime.sql), and [upgrade test](../src/test/kotlin/com/finops/outbox/OutboxMigrationIntegrationTest.kt). Check reciprocal identity, restricted-role access, and preservation of historical transfers. |
+| Spring transaction ownership, concurrency, and failure | Review the [worker entry points](../src/main/kotlin/com/finops/outbox/internal/OutboxWorker.kt), [worker tests](../src/test/kotlin/com/finops/outbox/OutboxWorkerIntegrationTest.kt), and [financial rollback and retry schedules](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantSchedulesTest.kt). |
+| Low severity, verification limit | Tests exercise PostgreSQL with explicit workers and synthetic data. Live deployment, broker acknowledgment, and throughput are outside the evidence for this slice. |
 
 ## Phase 3.8 verification
 
@@ -192,4 +213,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-[Phase 4.1 — Transactional outbox](phases/4.1.md) is next in the roadmap and awaits an explicit request.
+[Phase 4.2 — Kafka integration](phases/4.2.md) is next in the roadmap and awaits an explicit request.

@@ -1,9 +1,10 @@
 package com.finops
 
 import org.springframework.boot.autoconfigure.SpringBootApplication
+import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
 import org.springframework.boot.runApplication
 
-@SpringBootApplication
+@SpringBootApplication(exclude = [KafkaAutoConfiguration::class])
 class FinOpsApplication
 
 fun main(vararg args: String) {

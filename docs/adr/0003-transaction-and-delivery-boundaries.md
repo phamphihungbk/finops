@@ -9,3 +9,5 @@ Commit journal, projection, and initiating operation state together. Add the eve
 Keep all external calls outside financial database transactions. A provider timeout leaves settlement uncertain. Persist payment intent and active holds before calling out, then apply confirmed outcomes in a new transaction. Resolve uncertainty with provider status and reconciliation. Use one stable provider key across attempts.
 
 [ADR 0013](0013-transactional-outbox.md) applies this boundary to the transfer completion outbox and defines the PostgreSQL claim and acknowledgment rules.
+
+[ADR 0014](0014-kafka-transfer-event-delivery.md) applies this boundary to Kafka publication and the atomic consumer receipt and projection.

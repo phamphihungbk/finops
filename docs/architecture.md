@@ -4,20 +4,23 @@ Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce 
 
 ## System context
 
-This view covers the implementation through Phase 4.1. API clients use one Spring Boot deployment backed by PostgreSQL.
+This view covers the implementation through Phase 4.2. API clients use one Spring Boot deployment backed by PostgreSQL.
 
 ```mermaid
 flowchart LR
     Client["API clients"]
     Issuer["Configured JWT issuer"]
     App["FinOps Spring Boot application"]
-    DB[("PostgreSQL / finops schema")]
+    DB[("PostgreSQL / financial and consumer schemas")]
+    Broker["Kafka / transfer events topic"]
     Client -->|HTTP API and bearer token| App
     App -->|Issuer metadata and verification keys| Issuer
-    App -->|Spring-bound JDBC| DB
+    App -->|Financial JDBC and separate consumer JDBC| DB
+    App -->|Publisher identity, when enabled| Broker
+    Broker -->|Consumer identity reads events, when enabled| App
 ```
 
-The issuer link applies to environments configured for external JWT validation. Local and test profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. See [Spring configuration](../src/main/resources/application.yml) and [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt).
+The issuer link applies to environments configured for external JWT validation. Local and test profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. Kafka delivery is default-off. When enabled, separate Kafka identities publish and consume, and a restricted database login has access only to the receipt and projection tables. See [Spring configuration](../src/main/resources/application.yml), [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt), and the [Kafka runbook](kafka-runbook.md).
 
 ## Module ownership and allowed directions
 
@@ -26,7 +29,9 @@ The issuer link applies to environments configured for external JWT validation. 
 | account | Owner, currency, lifecycle, eligibility | shared |
 | ledger | Ledger accounts, journal, postings, booked balance projections | account, shared |
 | transfer | Transfer and reversal records, history, orchestration, idempotency | account, ledger, outbox, shared |
-| outbox | Durable completion events, claims, leases, acknowledgments | None |
+| outbox | Durable completion events, claims, leases, acknowledgments, Kafka publication | eventdelivery |
+| eventdelivery | Versioned wire codec and delivery settings | None |
+| transfercompletion | Kafka consumer, deduplication receipts, and completion projection | eventdelivery |
 | shared | Exact Money and currency | None |
 
 ```mermaid
@@ -38,6 +43,8 @@ flowchart LR
     Ledger --> Account
     Ledger --> Shared
     Account --> Shared
+    Outbox --> EventDelivery
+    TransferCompletion --> EventDelivery
 ```
 
 Arrows point from caller to dependency. Framework wiring in `config` sits outside this business dependency view. Module callers use public commands, queries, or versioned events. Each module controls access to its repositories. See [Modulith checks](../src/test/kotlin/com/finops/ArchitectureTest.kt).
@@ -51,17 +58,17 @@ The following directions describe planned capabilities. The [roadmap](roadmap.md
 | risk | Limits and simulated risk results | account, shared |
 | notification | Consumed event identities and simulated delivery | Event contracts through explicit named interfaces |
 | Ledger reservations | Holds and the resulting available balance | Existing Account and Shared boundaries |
-| Outbox delivery | Kafka publication and retry metadata | Existing Outbox boundary |
+| Outbox recovery | Backoff, dead letters, and controlled replay | Existing Outbox and consumer boundaries |
 | Transfer risk checks, if applied | Risk checks in transfer orchestration | risk from 6.2 |
 
 ## Write and recovery paths
 
 - Transfers lock Accounts and balance projections in a deterministic order. The transfer, replay binding, sealed journal, postings, balance changes, and completion event commit together. Recoverable database aborts retry after rollback and JDBC cleanup.
 - Transfers and reversals own programmatic transaction boundaries. Funding uses an intercepted Spring transaction. jOOQ participates through the transaction-bound connection. Rejections either occur before financial mutations or roll back the attempt.
-- Phase 4.1 claim and acknowledgment each own a short, committed transaction. An expired lease can be reclaimed with the same event ID and a fresh token. Explicit PostgreSQL test workers exercise these operations.
+- Claim and acknowledgment each own a short, committed transaction. When enabled, Kafka publication runs between them. An expired lease can be reclaimed with the same event ID and a fresh token. The Kafka consumer commits its receipt and projection before its offset.
 - PostgreSQL stores the authoritative journal and its booked balance projection. Privileged maintenance can verify or rebuild projections from sealed postings.
 
-[Business workflows](architecture-workflows.md) trace funding, transfers, reversals, and outbox claims. Future phases place Kafka delivery between the claim and acknowledgment transactions, coordinate provider calls outside financial transactions, add reservations to availability, and record reconciliation findings through module APIs. See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) and the [roadmap](roadmap.md).
+[Business workflows](architecture-workflows.md) trace funding, transfers, reversals, and outbox claims. Future phases coordinate provider calls outside financial transactions, add reservations to availability, and record reconciliation findings through module APIs. See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) and the [roadmap](roadmap.md).
 
 ## PostgreSQL relationships
 
@@ -77,13 +84,22 @@ erDiagram
     TRANSFER ||..o| TRANSFER_REVERSAL : "has full reversal"
     JOURNAL_ENTRY ||..o| TRANSFER_REVERSAL : "backs reversal"
     TRANSFER ||..o| OUTBOX_EVENT : "has completion event"
+    CONSUMER_RECEIPT {
+        text consumer_name PK
+        uuid event_id PK
+    }
+    TRANSFER_COMPLETION {
+        uuid transfer_id PK
+        uuid event_id UK
+        timestamptz occurred_at
+    }
 ```
 
-Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. See [V3–V8 migrations](../src/main/resources/db/migration).
+Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Both are derived from Kafka and have no foreign keys into the financial schema. See [V3–V9 migrations](../src/main/resources/db/migration).
 
 ## Dependency introduction
 
-Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4.2 plans Kafka integration, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Use test doubles where they serve the test and keep infrastructure behavior in integration tests.
+Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4.2 adds Kafka integration, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Use test doubles where they serve the test and keep infrastructure behavior in integration tests.
 
 See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) for the transaction and recovery trade-offs.
 
@@ -136,3 +152,7 @@ An authorized admin can reverse an eligible internal transfer within seven elaps
 ## Phase 4.1 transactional outbox
 
 Transfer writes its completion event through the Outbox append API in the existing financial transaction. Reciprocal PostgreSQL constraints enforce one matching event on every new transfer. Outbox owns event persistence and the guarded claim and acknowledgment operations. These operations commit in independent, short Read Committed transactions, leaving delivery outside the database transaction. Phase 4.1 uses explicit PostgreSQL test workers. See [ADR 0013](adr/0013-transactional-outbox.md) and the [cutover plan](phases/4.1.md#cutover).
+
+## Phase 4.2 Kafka delivery
+
+The publisher sends one event at a time between Outbox claim and acknowledgment commits. The Kafka key is the transfer ID, and the event ID is the stable deduplication identity. The consumer validates the event, commits a receipt and its completion projection with a restricted database role, then commits the offset. It does not read or write authoritative financial tables. Kafka topic permissions identify the trusted publisher. The origin guarantee comes from the transactional outbox and the publisher. See [ADR 0014](adr/0014-kafka-transfer-event-delivery.md) and the [Kafka runbook](kafka-runbook.md).

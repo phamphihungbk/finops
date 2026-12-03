@@ -21,3 +21,5 @@ The restricted runtime role can insert only the immutable event fields. The [run
 ## Cutover
 
 Pause transfer writers and drain their transactions before applying V8 and the runtime grants. Resume creation on the outbox-capable build. If the rollout fails after V8, keep creation paused until a compatible writer is ready. This preserves the database guarantee and avoids creating history that would need backfill.
+
+[ADR 0014](0014-kafka-transfer-event-delivery.md) records the Kafka publisher and consumer decisions. It uses the existing claim and acknowledgment operations.

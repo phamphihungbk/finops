@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 4.1 transactional outbox is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
+Phase 4.2 Kafka integration is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -18,11 +18,31 @@ Phase 4.1 transactional outbox is implementation-complete and was archived with 
 | [3.7 — Transfer reversals](phases/3.7.md) | Complete. Archived on 2026-12-02. See the [canonical spec](../openspec/specs/transfer-reversals/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.7-transfer-reversals.md) available. Learner evidence pending. |
 | [3.8 — Financial invariant verification](phases/3.8.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/financial-invariant-verification/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.8-financial-invariant-verification.md) available. Learner evidence pending. |
 | [4.1 — Transactional outbox](phases/4.1.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/transactional-outbox/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-04.1-transactional-outbox.md) available. Learner evidence pending. |
-| 4.2–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [4.2 — Kafka integration](phases/4.2.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/transfer-event-delivery/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-04.2-kafka-integration.md) available. Learner evidence pending. |
+| 4.3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 4.2 verification
+
+The [acceptance evidence map](phases/4.2.md#acceptance-evidence-map) links all 19 OpenSpec scenarios to real Kafka and PostgreSQL tests. [ADR 0014](adr/0014-kafka-transfer-event-delivery.md) records the guarantees and the [runbook](kafka-runbook.md) covers opt-in provisioning.
+
+| Check | Observed result |
+| --- | --- |
+| Focused container and Modulith checks | `./gradlew --no-daemon test --tests '*Kafka*IntegrationTest' --tests '*ArchitectureTest' detekt` passed 20 tests. An early run exposed a fixture ACL propagation race. Provisioning ACLs before topic creation resolved it. |
+| Complete build | `./gradlew --no-daemon clean build` passed all 165 tests with zero failures, errors, or skips on Java 21 and OrbStack. The pre-archive rerun passed the same 165 tests. Both runs included all 18 Kafka tests, Flyway V1–V9, jOOQ generation, Java and Kotlin compilation, ktlint, Detekt, Modulith verification, and executable JAR assembly. |
+| Documentation and OpenSpec | All eight architecture diagrams rendered and local documentation links resolved. After archive, `openspec validate --all --strict` passed six canonical specs and `openspec validate --archived --strict` passed seven archived changes. The [archived change](../openspec/changes/archive/2026-12-03-phase-4-2-kafka-integration/tasks.md#archive-review) records the review and all 13 completed implementation tasks. The canonical spec preserves all seven requirements and 19 scenarios. |
+
+### Independent review handoff
+
+| Area | Source |
+| --- | --- |
+| Kotlin, Spring, and transactions | Review the [wire codec](../src/main/kotlin/com/finops/eventdelivery/TransferCompletedV1.kt), [publisher lease and send boundary](../src/main/kotlin/com/finops/outbox/internal/KafkaOutboxPublisher.kt), and [consumer transaction](../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionStore.kt). |
+| Boundary and security | Review [V9](../src/main/resources/db/migration/V9__transfer_completion_consumer.sql), the [restricted grants](../scripts/grant-transfer-completion-runtime.sql), and the [Modulith checks](../src/test/kotlin/com/finops/ArchitectureTest.kt). |
+| Concurrency and failure | Review the [publisher fault schedules](../src/test/kotlin/com/finops/transfercompletion/KafkaPublisherIntegrationTest.kt), [rebalance schedules](../src/test/kotlin/com/finops/transfercompletion/KafkaOffsetsIntegrationTest.kt), and [listener commit settings](../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionListener.kt). |
+| Low severity, verification limit | The [broker fixture](../src/test/kotlin/com/finops/transfercompletion/AuthenticatedKafka.kt) validates authentication, ACLs, ordering, and offsets on one broker with synthetic data. Production TLS, replication, and failover require environment verification. |
 
 ## Phase 4.1 verification
 
@@ -213,4 +233,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-[Phase 4.2 — Kafka integration](phases/4.2.md) is next in the roadmap and awaits an explicit request.
+[Phase 4.3](phases/4.3.md) awaits an explicit request.

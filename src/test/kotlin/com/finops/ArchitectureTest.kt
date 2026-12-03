@@ -58,7 +58,14 @@ class ArchitectureTest {
     assertThat(outbox.isExposed(OutboxAppender::class.java)).isTrue()
     assertThat(outbox.isExposed(OutboxWorker::class.java)).isFalse()
     assertThat(outbox.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
-      .isEmpty()
+      .containsOnly("eventdelivery")
+    val completion = modules.getModuleByName("transfercompletion").orElseThrow()
+    assertThat(
+      completion.getDirectDependencies(modules).stream().map {
+        it.targetModule.identifier.toString()
+      }.toList(),
+    )
+      .containsOnly("eventdelivery")
     modules.verify()
   }
 }

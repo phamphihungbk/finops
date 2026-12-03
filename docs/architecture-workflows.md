@@ -1,6 +1,6 @@
 # Architecture workflows
 
-These views describe implemented behavior through Phase 4.1. See the [architecture overview](architecture.md) for runtime boundaries, module dependencies, and database relationships.
+These views describe implemented behavior through Phase 4.2. See the [architecture overview](architecture.md) for runtime boundaries, module dependencies, and database relationships.
 
 ## Synthetic funding
 
@@ -94,7 +94,7 @@ Both receipts return after the transaction completes. The original transfer and 
 
 ## Outbox claim lifecycle
 
-Phase 4.1 uses explicit PostgreSQL test workers. Claim and acknowledgment each own a short Read Committed transaction. The claim returns a token and deadline after commit. Acknowledgment checks the token and time after locking the event row.
+Claim and acknowledgment each own a short Read Committed transaction. The claim returns a token and deadline after commit. Acknowledgment checks the token and time after locking the event row.
 
 ```mermaid
 stateDiagram-v2
@@ -113,4 +113,29 @@ stateDiagram-v2
     Acknowledged --> Acknowledged: Repeated acknowledgment leaves row unchanged
 ```
 
-Expiry is derived from the deadline. It creates no database write by itself. Acknowledgment records publication time, clears the lease, and retains the event. An acknowledgment at the exact deadline is too late. Claim order prefers recorded time and event ID among available unlocked rows. Production delivery belongs to [Phase 4.2](phases/4.2.md). See the [worker](../src/main/kotlin/com/finops/outbox/internal/OutboxWorker.kt), [V8 migration](../src/main/resources/db/migration/V8__transactional_outbox.sql), and [PostgreSQL worker tests](../src/test/kotlin/com/finops/outbox/OutboxWorkerIntegrationTest.kt).
+Expiry is derived from the deadline. It creates no database write by itself. Acknowledgment records publication time, clears the lease, and retains the event. An acknowledgment at the exact deadline is too late. Claim order prefers recorded time and event ID among available unlocked rows. When delivery is enabled, the publisher sends between those transactions. See the [worker](../src/main/kotlin/com/finops/outbox/internal/OutboxWorker.kt), [V8 migration](../src/main/resources/db/migration/V8__transactional_outbox.sql), and [PostgreSQL worker tests](../src/test/kotlin/com/finops/outbox/OutboxWorkerIntegrationTest.kt).
+
+### Publish and consume
+
+```mermaid
+sequenceDiagram
+    participant P as Outbox publisher
+    participant O as Financial PostgreSQL connection
+    participant K as Authenticated Kafka topic
+    participant C as Completion consumer
+    participant D as Restricted PostgreSQL connection
+    P->>O: Claim one event and commit
+    P->>K: Send v1 event keyed by transferId
+    par Publisher observes broker acceptance
+        K-->>P: Confirm broker acceptance
+        P->>O: Guarded acknowledgment and commit
+    and Consumer processes the appended record
+        K->>C: Deliver in partition log order
+        C->>C: Validate envelope and key
+        C->>D: Insert receipt and projection in one transaction
+        D-->>C: Commit effect or confirm exact duplicate
+        C->>K: Commit record offset
+    end
+```
+
+A send failure or an uncertain result leaves the event recoverable through lease expiry. A processing failure stops the listener and preserves the failed offset. Kafka authenticates the publisher and consumer separately and restricts who can write. The consumer uses only the validated record to derive its effect. The outbox and trusted publisher establish financial commit provenance. See [ADR 0014](adr/0014-kafka-transfer-event-delivery.md).

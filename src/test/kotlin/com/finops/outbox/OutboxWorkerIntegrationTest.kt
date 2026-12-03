@@ -28,7 +28,7 @@ internal class OutboxWorkerIntegrationTest : OutboxFixture() {
     val event = event(post())
     val before = observer.capture()
     for ((batch, lease) in listOf(0 to 1000, 101 to 1000, 1 to 999, 100 to 300_001)) {
-      assertThatThrownBy { worker.claim(batch, lease) }.hasStackTraceContaining("Claim requires")
+      assertThatThrownBy { worker.claim(batch, lease) }.hasStackTraceContaining("Invalid outbox claim")
       assertThat(observer.capture()).isEqualTo(before)
     }
     assertThat(context.getBeansOfType(ScheduledAnnotationBeanPostProcessor::class.java)).isEmpty()
@@ -69,7 +69,11 @@ internal class OutboxWorkerIntegrationTest : OutboxFixture() {
     val pending = event(post())
     assertThat(worker.acknowledge(pending, first.token)).isEqualTo(NOT_CURRENT_CLAIM)
     assertThat(worker.acknowledge(event, UUID.randomUUID())).isEqualTo(NOT_CURRENT_CLAIM)
-    jdbc.update("update finops.outbox_event set expires_at = clock_timestamp() where event_id = ?", event)
+    jdbc.update(
+      "update finops.outbox_event set expires_at = clock_timestamp(), " +
+        "next_eligible_at = now() where event_id = ?",
+      event,
+    )
     val expired = workerConnectionSees(event)
     assertThat(worker.acknowledge(event, first.token)).isEqualTo(NOT_CURRENT_CLAIM)
     assertThat(workerConnectionSees(event)).isEqualTo(expired)
@@ -101,7 +105,8 @@ internal class OutboxWorkerIntegrationTest : OutboxFixture() {
           awaitWaiter(backend)
           // Expire the lease while the acknowledgment is blocked on this transaction.
           jdbc.update(
-            "update finops.outbox_event set expires_at = clock_timestamp() where event_id = ?",
+            "update finops.outbox_event set expires_at = clock_timestamp(), " +
+              "next_eligible_at = now() where event_id = ?",
             claim.event.eventId,
           )
           result
@@ -204,7 +209,8 @@ internal class OutboxWorkerIntegrationTest : OutboxFixture() {
   private fun workerConnectionSees(event: UUID) =
     observer.jdbc.queryForMap("select * from finops.outbox_event where event_id = ?", event)
 
-  private fun immutable(row: Map<String, Any?>) = row - setOf("lease_token", "expires_at", "published_at")
+  private fun immutable(row: Map<String, Any?>) =
+    row - setOf("lease_token", "expires_at", "published_at", "attempt_count", "next_eligible_at", "parked_reason")
 
   private fun withCommitFailure(action: () -> Unit) {
     jdbc.execute(

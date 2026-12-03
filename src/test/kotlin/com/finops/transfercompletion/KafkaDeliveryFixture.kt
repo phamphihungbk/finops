@@ -60,8 +60,9 @@ internal abstract class KafkaDeliveryFixture : OutboxFixture() {
     event: TransferCompletedV1,
     value: ByteArray = TransferCompletedCodec.encode(event),
     key: ByteArray? = event.transferId.toString().toByteArray(),
+    partition: Int? = null,
   ): RecordMetadata = AuthenticatedKafka.producer(settings).use {
-    it.send(ProducerRecord(settings.topic, key, value)).get(12, SECONDS)
+    it.send(ProducerRecord(settings.topic, partition, key, value)).get(12, SECONDS)
   }
 
   protected fun records(
@@ -94,6 +95,12 @@ internal abstract class KafkaDeliveryFixture : OutboxFixture() {
 
   protected fun withDatabase(settings: KafkaDeliveryProperties, action: (TransferCompletionStore) -> Unit) =
     CompletionDatabase(settings).use { action(it.store) }
+
+  protected fun quarantineCount(settings: KafkaDeliveryProperties): Int? = jdbc.queryForObject(
+    "select count(*) from finops_delivery.quarantine where topic_name = ?",
+    Int::class.java,
+    settings.topic,
+  )
 
   protected fun receiptCount(event: TransferCompletedV1): Int? = jdbc.queryForObject(
     "select count(*) from finops_delivery.consumer_receipt where event_id = ?",

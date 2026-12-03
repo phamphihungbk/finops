@@ -17,6 +17,8 @@ class KafkaDeliveryProperties : InitializingBean {
   var consumer = Credentials()
   var database = ConsumerDatabaseProperties()
   var timing = KafkaDeliveryTiming()
+  var publicationRetry = RecoveryTiming.publication()
+  var consumerRetry = RecoveryTiming.consumption()
   var acks = "all"
   var idempotence = true
 
@@ -33,6 +35,8 @@ class KafkaDeliveryProperties : InitializingBean {
     consumer.verify()
     database.verify()
     timing.verify()
+    publicationRetry.verify()
+    consumerRetry.verify()
   }
 
   fun producerSettings(): Map<String, Any> = clientSettings(publisher) + mapOf(

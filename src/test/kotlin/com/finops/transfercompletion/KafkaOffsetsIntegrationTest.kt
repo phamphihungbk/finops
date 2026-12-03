@@ -1,6 +1,7 @@
 package com.finops.transfercompletion
 
 import com.finops.transfercompletion.internal.completionListener
+import java.sql.SQLException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
@@ -24,7 +25,7 @@ internal class KafkaOffsetsIntegrationTest : KafkaDeliveryFixture() {
       it.alterConsumerGroupOffsets(settings.groupId, mapOf(partition to OffsetAndMetadata(1))).all().get(10, SECONDS)
     }
     withDatabase(settings) { store ->
-      val listener = completionListener(settings, store::process)
+      val listener = completionListener(settings, process = store::process)
       listener.start()
       try {
         await("both partitions assigned") { listener.assignedPartitions?.size == 2 }
@@ -51,7 +52,7 @@ internal class KafkaOffsetsIntegrationTest : KafkaDeliveryFixture() {
     withDatabase(settings) { store ->
       for (group in listOf(settings.groupId, "${settings.groupId}-replacement")) {
         settings.groupId = group
-        val listener = completionListener(settings, store::process)
+        val listener = completionListener(settings, process = store::process)
         listener.start()
         try {
           await("group reached the end of the retained log") { groupOffset(settings, metadata.partition()) == 2L }
@@ -66,23 +67,63 @@ internal class KafkaOffsetsIntegrationTest : KafkaDeliveryFixture() {
   }
 
   @Test
-  fun `known out of range offset stops instead of resetting to earliest`() {
+  fun `known out of range offset blocks only its partition`() {
     val settings = settings()
     val event = newEvent()
-    val metadata = send(settings, event)
+    val metadata = send(settings, event, partition = 0)
+    val healthy = newEvent()
+    send(settings, healthy, partition = 1)
     val partition = TopicPartition(settings.topic, metadata.partition())
     AuthenticatedKafka.admin().use {
       it.alterConsumerGroupOffsets(settings.groupId, mapOf(partition to OffsetAndMetadata(10))).all().get(10, SECONDS)
     }
     withDatabase(settings) { store ->
-      val listener = completionListener(settings, store::process)
+      val listener = completionListener(settings, process = store::process)
       listener.start()
       try {
-        await("listener to stop on out-of-range offset") { !listener.isRunning }
+        await("partition to block on out-of-range offset") { listener.isPartitionPaused(partition) }
+        await("healthy partition progressed across gap") { groupOffset(settings, 1) == 1L }
+        assertThat(receiptCount(healthy)).isEqualTo(1)
         assertThat(receiptCount(event)).isZero()
         assertThat(groupOffset(settings, metadata.partition())).isEqualTo(10L)
       } finally {
         listener.stop()
+      }
+    }
+  }
+
+  @Test
+  fun `a replacement owner retries after the former owner loses a partition in backoff`() {
+    val settings = settings()
+    val event = newEvent()
+    val metadata = send(settings, event)
+    val target = TopicPartition(settings.topic, metadata.partition())
+    val failed = CountDownLatch(1)
+    val old = completionListener(settings) {
+      failed.countDown()
+      throw SQLException("transient test interruption", "08006")
+    }
+    val member = "backoff-test-member"
+    old.containerProperties.kafkaConsumerProperties[ConsumerConfig.GROUP_INSTANCE_ID_CONFIG] = member
+    withDatabase(settings) { store ->
+      val replacement = completionListener(settings, process = store::process)
+      old.start()
+      try {
+        check(failed.await(10, SECONDS))
+        await("first owner paused") { old.isPartitionPaused(target) }
+        assertThat(groupOffset(settings, target.partition())).isNull()
+        AuthenticatedKafka.admin().use {
+          it.removeMembersFromConsumerGroup(
+            settings.groupId,
+            RemoveMembersFromConsumerGroupOptions(listOf(MemberToRemove(member))),
+          ).all().get(10, SECONDS)
+        }
+        replacement.start()
+        await("replacement consumed the blocked record") { groupOffset(settings, target.partition()) == 1L }
+        assertThat(projectionCount(event)).isEqualTo(1)
+      } finally {
+        old.stop()
+        replacement.stop()
       }
     }
   }
@@ -102,7 +143,7 @@ internal class KafkaOffsetsIntegrationTest : KafkaDeliveryFixture() {
       }
       val member = "first-test-member"
       first.containerProperties.kafkaConsumerProperties[ConsumerConfig.GROUP_INSTANCE_ID_CONFIG] = member
-      val successor = completionListener(settings, store::process)
+      val successor = completionListener(settings, process = store::process)
       first.start()
       try {
         check(committed.await(15, SECONDS)) { "First consumer did not commit" }

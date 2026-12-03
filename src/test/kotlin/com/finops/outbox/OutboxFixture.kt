@@ -60,7 +60,7 @@ internal abstract class OutboxFixture {
     jdbc.update(
       """
       update finops.outbox_event set published_at = clock_timestamp(), lease_token = null, expires_at = null
-      where published_at is null
+      where published_at is null and parked_reason is null
       """.trimIndent(),
     )
   }

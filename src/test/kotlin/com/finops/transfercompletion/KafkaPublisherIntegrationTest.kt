@@ -11,9 +11,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit.SECONDS
+import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.Producer
+import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.apache.kafka.clients.producer.RecordMetadata
+import org.apache.kafka.common.errors.TimeoutException
+import org.apache.kafka.common.serialization.ByteArraySerializer
 import org.apache.kafka.common.utils.Utils
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -50,7 +55,7 @@ internal class KafkaPublisherIntegrationTest : KafkaDeliveryFixture() {
       assertThat(published(id)).isTrue()
       assertThat(worker.claim(1, 1000)).isEmpty()
       withDatabase(settings) { store ->
-        val listener = completionListener(settings, store::process)
+        val listener = completionListener(settings, process = store::process)
         listener.start()
         try {
           await("both Kafka duplicates processed") { groupOffset(settings, partition) == 2L }
@@ -137,6 +142,101 @@ internal class KafkaPublisherIntegrationTest : KafkaDeliveryFixture() {
     assertConsumerOrder(settings, partition(first.id.value), listOf(second.id.value, first.id.value))
   }
 
+  @Test
+  fun `unprovisioned topic pauses the publisher without parking or claiming the backlog`() {
+    val settings = settings()
+    settings.topic += "-unprovisioned"
+    settings.timing.pollMillis = 25
+    settings.timing.maxBlockMillis = 500
+    val first = event(post())
+    val waiting = event(post())
+    KafkaOutboxPublisher(
+      worker,
+      settings,
+      AuthenticatedKafka.producer(settings),
+      Admin.create(settings.producerSettings()),
+    ).use { publisher ->
+      publisher.start()
+      await("publisher paused after missing topic") { publisher.configurationPaused }
+      assertThat(published(first)).isFalse()
+      val state = jdbc.queryForMap(
+        "select attempt_count, parked_reason from finops.outbox_event where event_id=?",
+        first,
+      )
+      assertThat(state).containsEntry("attempt_count", 1L).containsEntry("parked_reason", null)
+      assertThat(
+        jdbc.queryForObject(
+          "select attempt_count from finops.outbox_event where event_id=?",
+          Long::class.java,
+          waiting,
+        ),
+      ).isZero()
+    }
+  }
+
+  @Test
+  fun `broker interruption leaves a durable attempt and republishes only when eligible`() {
+    val settings = settings()
+    val transfer = post()
+    val id = event(transfer)
+    settings.timing.maxBlockMillis = 300
+    AuthenticatedKafka.whileBrokerPaused {
+      KafkaOutboxPublisher(worker, settings, AuthenticatedKafka.producer(settings)).use { publisher ->
+        for ((index, targetSeconds) in listOf(30, 60, 120, 120).withIndex()) {
+          assertThatThrownBy { publisher.publishOne() }.hasRootCauseInstanceOf(TimeoutException::class.java)
+          assertThat(published(id)).isFalse()
+          assertThat(
+            jdbc.queryForObject(
+              "select attempt_count from finops.outbox_event where event_id = ?",
+              Long::class.java,
+              id,
+            ),
+          ).isEqualTo(index + 1L)
+          assertThat(
+            scheduledDelay(id, settings.timing.leaseMillis),
+          ).isBetween(targetSeconds * 0.8, targetSeconds * 1.2)
+          assertThat(worker.claim(1, 1000)).isEmpty()
+          expire(id)
+        }
+      }
+    }
+    KafkaOutboxPublisher(worker, settings, AuthenticatedKafka.producer(settings)).use { it.publishOne() }
+    val delivered = records(settings, partition(transfer.id.value), 1).single()
+    assertThat(TransferCompletedCodec.decode(delivered.key(), delivered.value()).eventId).isEqualTo(id)
+    assertThat(published(id)).isTrue()
+  }
+
+  @Test
+  fun `producer confirms an event-specific size failure and parks the current claim`() {
+    val settings = settings()
+    val id = event(post())
+    val limited = KafkaProducer(
+      settings.producerSettings() + (ProducerConfig.MAX_REQUEST_SIZE_CONFIG to 1),
+      ByteArraySerializer(),
+      ByteArraySerializer(),
+    )
+    KafkaOutboxPublisher(worker, settings, limited).use { it.publishOne() }
+    assertThat(published(id)).isFalse()
+    assertThat(
+      jdbc.queryForObject(
+        "select parked_reason from finops.outbox_event where event_id=?",
+        String::class.java,
+        id,
+      ),
+    ).isEqualTo("RECORD_TOO_LARGE")
+    assertThat(worker.claim(1, 1000)).isEmpty()
+  }
+
+  private fun scheduledDelay(id: UUID, leaseMillis: Int): Double? = jdbc.queryForObject(
+    """
+    select extract(epoch from next_eligible_at - expires_at + ? * interval '1 millisecond')
+    from finops.outbox_event where event_id = ?
+    """.trimIndent(),
+    Double::class.java,
+    leaseMillis,
+    id,
+  )
+
   private fun assertConsumerOrder(settings: KafkaDeliveryProperties, partition: Int, expected: List<UUID>) {
     val applied = ConcurrentLinkedQueue<UUID>()
     withDatabase(settings) { store ->
@@ -188,7 +288,10 @@ internal class KafkaPublisherIntegrationTest : KafkaDeliveryFixture() {
   private fun partition(id: UUID): Int = Utils.toPositive(Utils.murmur2(id.toString().toByteArray())) % 2
 
   private fun expire(id: UUID) {
-    jdbc.update("update finops.outbox_event set expires_at = clock_timestamp() where event_id = ?", id)
+    jdbc.update(
+      "update finops.outbox_event set expires_at = clock_timestamp(), next_eligible_at = now() where event_id = ?",
+      id,
+    )
   }
 
   private fun rejectPublication(action: () -> Unit) {

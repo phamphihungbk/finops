@@ -19,3 +19,5 @@ Spring Kafka commits each successful record offset synchronously after the Postg
 The consumer builds its effect exclusively from the validated record. It has no read or write access to Transfer, Ledger, or Outbox. The publisher and consumer authenticate as separate Kafka identities, and broker ACLs authorize topic writes only for the approved publisher among runtime clients. Separate administrators provision the topic and security settings.
 
 Schema validation and Kafka ACLs do not independently establish that a transfer committed. That property depends on the transactional outbox and the trusted publisher. Default local operation remains broker-free. [The runbook](../kafka-runbook.md) describes manual activation. Phase 4.3 covers additional delivery recovery.
+
+[ADR 0015](0015-event-failure-recovery.md) supersedes listener-wide stopping for record failures with partition recovery and durable quarantine before offset advancement.

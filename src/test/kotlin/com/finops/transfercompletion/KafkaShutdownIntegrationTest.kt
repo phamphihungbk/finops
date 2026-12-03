@@ -56,7 +56,10 @@ internal class KafkaShutdownIntegrationTest : KafkaDeliveryFixture() {
         ),
       ).isTrue()
     }
-    jdbc.update("update finops.outbox_event set expires_at = clock_timestamp() where event_id = ?", inFlight)
+    jdbc.update(
+      "update finops.outbox_event set expires_at = clock_timestamp(), next_eligible_at = now() where event_id = ?",
+      inFlight,
+    )
     KafkaOutboxPublisher(worker, settings, AuthenticatedKafka.producer(settings)).use { it.publishOne() }
     assertThat(published(inFlight)).isTrue()
   }
@@ -84,7 +87,7 @@ internal class KafkaShutdownIntegrationTest : KafkaDeliveryFixture() {
       release.countDown()
     }
     withDatabase(settings) { store ->
-      val restarted = completionListener(settings, store::process)
+      val restarted = completionListener(settings, process = store::process)
       restarted.start()
       try {
         await("redelivery after shutdown") { groupOffset(settings, metadata.partition()) == 1L }

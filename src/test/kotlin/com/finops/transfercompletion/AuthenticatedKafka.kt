@@ -77,6 +77,15 @@ private class AuthenticatedBroker :
 internal object AuthenticatedKafka {
   private val broker by lazy { AuthenticatedBroker().apply { start() } }
 
+  fun whileBrokerPaused(action: () -> Unit) {
+    broker.dockerClient.pauseContainerCmd(broker.containerId).exec()
+    try {
+      action()
+    } finally {
+      broker.dockerClient.unpauseContainerCmd(broker.containerId).exec()
+    }
+  }
+
   private fun settings(): KafkaDeliveryProperties = KafkaDeliveryProperties().apply {
     bootstrapServers = "${broker.host}:${broker.getMappedPort(9092)}"
     securityProtocol = "SASL_PLAINTEXT"

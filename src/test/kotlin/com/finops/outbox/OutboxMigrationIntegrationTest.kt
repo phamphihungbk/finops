@@ -61,6 +61,10 @@ internal class OutboxMigrationIntegrationTest @Autowired constructor(
     assertThat(replay.transfer.id.value).isEqualTo(keyed["id"])
 
     assertHistoricalAppendRejected(keyed["id"] as UUID)
+    Flyway.configure().dataSource(dataSource).defaultSchema("finops").load().migrate()
+    assertThat(jdbc.queryForList("select * from finops.transfer order by id")).isEqualTo(migrated)
+    assertThat(jdbc.queryForList("select * from finops.ledger_posting order by journal_entry_id, line_number"))
+      .isEqualTo(postings)
     assertThat(jdbc.queryForList("select * from finops.outbox_event")).isEmpty()
   }
 

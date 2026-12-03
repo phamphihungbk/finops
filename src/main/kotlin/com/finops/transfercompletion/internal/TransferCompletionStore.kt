@@ -1,14 +1,19 @@
 package com.finops.transfercompletion.internal
 
 import com.finops.eventdelivery.TransferCompletedV1
-import java.time.OffsetDateTime
+import java.sql.SQLException
 import java.time.ZoneOffset
-import java.util.UUID
 import javax.sql.DataSource
+import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.support.JdbcTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
+
+internal class CompletionConflict(val failureCode: String) :
+  IllegalStateException("Conflicting completion event identity")
+
+internal const val COMPLETION_CONSUMER_NAME = "transfer-completion"
 
 internal class TransferCompletionStore(dataSource: DataSource) {
   private val jdbc = JdbcTemplate(dataSource)
@@ -18,45 +23,24 @@ internal class TransferCompletionStore(dataSource: DataSource) {
   }
 
   fun process(event: TransferCompletedV1) {
-    transaction.executeWithoutResult { status ->
-      check(status.isNewTransaction) { "Completion processing must own its transaction" }
-      val inserted = jdbc.update(
-        """
-        insert into finops_delivery.consumer_receipt (consumer_name, event_id)
-        values (?, ?) on conflict do nothing
-        """.trimIndent(),
-        CONSUMER_NAME,
-        event.eventId,
-      )
-      if (inserted == 1) insertProjection(event) else checkDuplicate(event)
-    }
-  }
-
-  private fun insertProjection(event: TransferCompletedV1) {
-    jdbc.update(
-      "insert into finops_delivery.transfer_completion (transfer_id, event_id, occurred_at) values (?, ?, ?)",
-      event.transferId,
-      event.eventId,
-      event.occurredAt.atOffset(ZoneOffset.UTC),
-    )
-  }
-
-  private fun checkDuplicate(event: TransferCompletedV1) {
-    val existing = jdbc.queryForObject(
-      "select transfer_id, occurred_at from finops_delivery.transfer_completion where event_id = ?",
-      { rs, _ ->
-        TransferCompletedV1(
+    try {
+      transaction.executeWithoutResult { status ->
+        check(status.isNewTransaction) { "Completion processing must own its transaction" }
+        jdbc.queryForObject(
+          "select finops_delivery.apply_completion(?, ?, ?)",
+          String::class.java,
           event.eventId,
-          rs.getObject("transfer_id", UUID::class.java),
-          rs.getObject("occurred_at", OffsetDateTime::class.java).toInstant(),
+          event.transferId,
+          event.occurredAt.atOffset(ZoneOffset.UTC),
         )
-      },
-      event.eventId,
-    )
-    check(existing == event) { "Conflicting completion event identity" }
-  }
-
-  private companion object {
-    const val CONSUMER_NAME = "transfer-completion"
+      }
+    } catch (failure: DataAccessException) {
+      val state = generateSequence<Throwable>(failure) { it.cause }.filterIsInstance<SQLException>().firstOrNull()
+      throw when (state?.sqlState) {
+        "F4301" -> CompletionConflict("EVENT_ID_CONFLICT")
+        "F4302" -> CompletionConflict("TRANSFER_ID_CONFLICT")
+        else -> failure
+      }
+    }
   }
 }

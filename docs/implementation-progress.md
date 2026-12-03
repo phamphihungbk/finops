@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 4.2 Kafka integration is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
+Phase 4.3 event failure recovery is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -19,11 +19,34 @@ Phase 4.2 Kafka integration is implementation-complete and was archived with exp
 | [3.8 — Financial invariant verification](phases/3.8.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/financial-invariant-verification/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.8-financial-invariant-verification.md) available. Learner evidence pending. |
 | [4.1 — Transactional outbox](phases/4.1.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/transactional-outbox/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-04.1-transactional-outbox.md) available. Learner evidence pending. |
 | [4.2 — Kafka integration](phases/4.2.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/transfer-event-delivery/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-04.2-kafka-integration.md) available. Learner evidence pending. |
-| 4.3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [4.3 — Event failure recovery](phases/4.3.md) | Complete. Archived on 2026-12-03. See the [archive review](../openspec/changes/archive/2026-12-03-phase-4-3-event-failure-recovery/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-04.3-event-failure-recovery.md) available. Learner evidence pending. |
+| 5–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 4.3 verification
+
+The [acceptance evidence map](phases/4.3.md#acceptance-evidence-map) links recovery scenarios to real Kafka and PostgreSQL checks. [ADR 0015](adr/0015-event-failure-recovery.md) records the approved boundaries and the [runbook](kafka-runbook.md#phase-43-recovery) covers rollout, permissions, and CLI use.
+
+| Check | Observed result |
+| --- | --- |
+| Focused container checks | `./gradlew --no-daemon test --tests '*KafkaPublisherIntegrationTest' --tests '*KafkaRecoveryIntegrationTest' --tests '*KafkaOffsetsIntegrationTest' --tests '*OutboxRecoveryIntegrationTest' detekt` passed 20 tests. Includes a real broker interruption, quarantine commit faults, offset gaps, and operator replay and release. |
+| Final timer and partition regression checks | `./gradlew --no-daemon test --tests '*KafkaQuarantineIdentityIntegrationTest' --tests '*KafkaOffsetsIntegrationTest' --tests '*KafkaRecoveryIntegrationTest' detekt` passed all 13 tests after the timer fix. |
+| Complete build | `./gradlew --no-daemon clean build` passed 179 tests with zero failures, errors, or skips. The pre-archive rerun passed the same 179 tests. Both runs included 30 Kafka integration tests, Flyway V1–V12, Java and Kotlin compilation, jOOQ generation, ktlint, Detekt, Modulith, and JAR assembly. |
+| Architecture and OpenSpec | All nine Mermaid views rendered in headless Chrome and local links resolved. After archive, `openspec validate --all --strict` passed six canonical specs and `openspec validate --archived --strict` passed eight archived changes. Both synced specs retain all 45 reviewed scenarios. |
+
+The authentication fault test exposed an assignment timer that could resume a later permanent block. The listener now checks the timer version and waits for the initial jitter before processing.
+
+### Independent review handoff
+
+| Area | Source |
+| --- | --- |
+| Kotlin, Spring, and ordering | Review [partition assignment and retry](../src/main/kotlin/com/finops/transfercompletion/internal/CompletionPartitionRecovery.kt) and [listener offset configuration](../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionListener.kt). |
+| Transactions and concurrency | Review [V10 attempt and release operations](../src/main/resources/db/migration/V10__outbox_recovery.sql) and [V12 replay admission and result commit](../src/main/resources/db/migration/V12__operator_recovery.sql). |
+| Security and module boundaries | Review [operator grants](../scripts/grant-event-recovery-operators.sql), [consumer grants](../scripts/grant-transfer-completion-runtime.sql), and [CLI command scope](../src/main/kotlin/com/finops/eventoperator/RecoveryCli.kt). |
+| Low severity, verification limit | The [broker fixture](../src/test/kotlin/com/finops/transfercompletion/AuthenticatedKafka.kt) validates tested recovery sequences on one broker. Production TLS, replication, failover, and throughput require deployment-specific verification. |
 
 ## Phase 4.2 verification
 
@@ -233,4 +256,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-[Phase 4.3](phases/4.3.md) awaits an explicit request.
+[Phase 5.1](phases/5.1.md) awaits an explicit request.

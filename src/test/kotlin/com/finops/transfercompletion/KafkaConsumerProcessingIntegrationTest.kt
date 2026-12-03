@@ -26,7 +26,7 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
     send(settings, event, differentlyFormatted)
     val financial = observer.capture()
     withDatabase(settings) { store ->
-      val listener = completionListener(settings, store::process)
+      val listener = completionListener(settings, process = store::process)
       listener.start()
       try {
         await("offset after exact logical duplicate") { groupOffset(settings, metadata.partition()) == 2L }
@@ -46,7 +46,7 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
   }
 
   @Test
-  fun `both identity conflicts stop consumption and preserve the committed effect and failed offset`() {
+  fun `both identity conflicts quarantine and preserve the committed effect`() {
     for (reuseId in listOf(true, false)) {
       val settings = settings()
       val first = newEvent()
@@ -58,11 +58,11 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
       val metadata = send(settings, first)
       send(settings, altered)
       withDatabase(settings) { store ->
-        val listener = completionListener(settings, store::process)
+        val listener = completionListener(settings, process = store::process)
         listener.start()
         try {
-          await("listener to stop on identity conflict") { !listener.isRunning }
-          assertThat(groupOffset(settings, metadata.partition())).isEqualTo(1)
+          await("identity conflict quarantined") { groupOffset(settings, metadata.partition()) == 2L }
+          assertThat(quarantineCount(settings)).isEqualTo(1)
           assertThat(receiptCount(first)).isEqualTo(1)
           if (!reuseId) assertThat(receiptCount(altered)).isZero()
           assertThat(projectionCount(first)).isEqualTo(1)
@@ -74,7 +74,7 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
   }
 
   @Test
-  fun `projection fault rolls back receipt and stops without advancing the offset`() {
+  fun `projection fault rolls back receipt and blocks without advancing the offset`() {
     val settings = settings()
     val event = newEvent()
     val metadata = send(settings, event)
@@ -91,10 +91,11 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
     )
     try {
       withDatabase(settings) { store ->
-        val listener = completionListener(settings, store::process)
+        val listener = completionListener(settings, process = store::process)
         listener.start()
         try {
-          await("listener to stop on database fault") { !listener.isRunning }
+          val partition = org.apache.kafka.common.TopicPartition(settings.topic, metadata.partition())
+          await("partition to block on database fault") { listener.isPartitionPaused(partition) }
           assertThat(receiptCount(event)).isZero()
           assertThat(projectionCount(event)).isZero()
           assertThat(groupOffset(settings, metadata.partition())).isNull()
@@ -111,7 +112,7 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
   }
 
   @Test
-  fun `malformed broker record stops before any receipt or projection is written`() {
+  fun `malformed broker record is quarantined before any receipt or projection is written`() {
     val event = newEvent()
     for ((key, value) in invalidRecords(event)) {
       val settings = settings()
@@ -124,10 +125,10 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
         }
         listener.start()
         try {
-          await("listener to stop on malformed record") { !listener.isRunning }
+          await("advance after durable quarantine") { groupOffset(settings, metadata.partition()) == 1L }
+          assertThat(quarantineCount(settings)).isEqualTo(1)
           assertThat(receiptCount(event)).isZero()
           assertThat(projectionCount(event)).isZero()
-          assertThat(groupOffset(settings, metadata.partition())).isNull()
           assertThat(enteredStore).isFalse()
         } finally {
           listener.stop()
@@ -147,6 +148,7 @@ internal class KafkaConsumerProcessingIntegrationTest : KafkaDeliveryFixture() {
       "select * from finops.transfer",
       "select * from finops.ledger_posting",
       "select * from finops.outbox_event",
+      "select original_value from finops_delivery.quarantine",
       "delete from finops.transfer",
       "update finops.ledger_account_balance set booked_minor = 0",
       "delete from finops.outbox_event",

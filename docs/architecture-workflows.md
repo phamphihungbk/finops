@@ -1,6 +1,6 @@
 # Architecture workflows
 
-These views describe implemented behavior through Phase 4.2. See the [architecture overview](architecture.md) for runtime boundaries, module dependencies, and database relationships.
+These views describe implemented behavior through Phase 4.3. See the [architecture overview](architecture.md) for runtime boundaries, module dependencies, and database relationships.
 
 ## Synthetic funding
 
@@ -102,18 +102,21 @@ stateDiagram-v2
     state "Leased" as Leased
     state "Expired lease" as Expired
     state "Acknowledged" as Acknowledged
+    state "Parked" as Parked
 
     [*] --> Pending: Transfer and event commit together
-    Pending --> Leased: Claim commits with a fresh token
+    Pending --> Leased: Claim counts attempt and reserves retry time
     Leased --> Expired: Database time reaches deadline
-    Expired --> Leased: Reclaim commits with a fresh token
+    Expired --> Leased: Retry deadline also elapsed
+    Leased --> Parked: Current worker confirms event-specific failure
+    Parked --> Pending: Operator releases and audits
     Leased --> Acknowledged: Current token and unexpired lease
     Leased --> Leased: Mismatched token leaves row unchanged
     Expired --> Expired: Expired acknowledgment leaves row unchanged
     Acknowledged --> Acknowledged: Repeated acknowledgment leaves row unchanged
 ```
 
-Expiry is derived from the deadline. It creates no database write by itself. Acknowledgment records publication time, clears the lease, and retains the event. An acknowledgment at the exact deadline is too late. Claim order prefers recorded time and event ID among available unlocked rows. When delivery is enabled, the publisher sends between those transactions. See the [worker](../src/main/kotlin/com/finops/outbox/internal/OutboxWorker.kt), [V8 migration](../src/main/resources/db/migration/V8__transactional_outbox.sql), and [PostgreSQL worker tests](../src/test/kotlin/com/finops/outbox/OutboxWorkerIntegrationTest.kt).
+Expiry and retry eligibility both derive from PostgreSQL deadlines. Expiry creates no database write by itself. Acknowledgment records publication time, clears the lease, and retains the event. An acknowledgment at the exact deadline is too late. Claim order prefers recorded time and event ID among available unlocked rows. When delivery is enabled, the publisher sends between those transactions. See the [worker](../src/main/kotlin/com/finops/outbox/internal/OutboxWorker.kt), [V10 migration](../src/main/resources/db/migration/V10__outbox_recovery.sql), and [PostgreSQL worker tests](../src/test/kotlin/com/finops/outbox/OutboxWorkerIntegrationTest.kt).
 
 ### Publish and consume
 
@@ -131,11 +134,37 @@ sequenceDiagram
         P->>O: Guarded acknowledgment and commit
     and Consumer processes the appended record
         K->>C: Deliver in partition log order
-        C->>C: Validate envelope and key
-        C->>D: Insert receipt and projection in one transaction
-        D-->>C: Commit effect or confirm exact duplicate
-        C->>K: Commit record offset
+        C->>C: Check quarantine and validate original bytes
+        alt Processing succeeds
+            C->>D: Commit receipt and projection or confirm duplicate
+            C->>K: Commit record offset
+        else Permanent record failure
+            C->>D: Commit quarantine or verify existing matching entry
+            C->>K: Commit record offset
+        else Dependency failure or evidence mismatch
+            C->>C: Hold affected partition and continue polling healthy partitions
+        end
     end
 ```
 
-A send failure or an uncertain result leaves the event recoverable through lease expiry. A processing failure stops the listener and preserves the failed offset. Kafka authenticates the publisher and consumer separately and restricts who can write. The consumer uses only the validated record to derive its effect. The outbox and trusted publisher establish financial commit provenance. See [ADR 0014](adr/0014-kafka-transfer-event-delivery.md).
+A send failure or an uncertain result leaves the event recoverable after lease expiry and its retry deadline. A dependency failure or offset gap preserves the failed offset and holds the affected partition. Kafka authenticates the publisher and consumer separately and restricts who can write. The consumer uses only the validated record to derive its effect. The outbox and trusted publisher establish financial commit provenance. See [ADR 0014](adr/0014-kafka-transfer-event-delivery.md).
+
+
+### Controlled replay and release
+
+```mermaid
+sequenceDiagram
+    participant O as Authenticated operator CLI
+    participant Q as Consumer PostgreSQL recovery operations
+    participant P as Outbox PostgreSQL recovery operations
+    alt Replay permission
+        O->>Q: Start one attempt with audited reason
+        Q-->>O: Original record under session ownership
+        O->>Q: Apply the validated effect and resolve in one commit
+    else Release permission
+        O->>P: Release one parked event with audited reason
+        P-->>O: Event eligible under existing deadlines
+    end
+```
+
+Replay leaves live offsets unchanged. The per-entry replay guard prevents overlapping processing and allows recovery to detect an interrupted attempt. Release preserves the immutable event and starts a fresh attempt burst. The normal publisher obtains a new token before sending. See [operator grants](../scripts/grant-event-recovery-operators.sql) and [ADR 0015](adr/0015-event-failure-recovery.md).

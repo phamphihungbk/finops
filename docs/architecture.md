@@ -2,34 +2,88 @@
 
 Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce packages as capabilities arrive. Each business package exposes an explicit API and owns its tables and write paths. Use subpackages for implementation when useful. Verify allowed dependencies and cycles with Spring Modulith. Kotlin `internal` limits compilation-module visibility and offers no package isolation. See [ADR 0001](adr/0001-modular-monolith.md).
 
+## System context
+
+This view covers the implementation through Phase 4.1. API clients use one Spring Boot deployment backed by PostgreSQL.
+
+```mermaid
+flowchart LR
+    Client["API clients"]
+    Issuer["Configured JWT issuer"]
+    App["FinOps Spring Boot application"]
+    DB[("PostgreSQL / finops schema")]
+    Client -->|HTTP API and bearer token| App
+    App -->|Issuer metadata and verification keys| Issuer
+    App -->|Spring-bound JDBC| DB
+```
+
+The issuer link applies to environments configured for external JWT validation. Local and test profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. See [Spring configuration](../src/main/resources/application.yml) and [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt).
+
 ## Module ownership and allowed directions
 
-| Module | Owns | Allowed business dependencies |
+| Implemented module | Owns | Direct business dependencies |
 | --- | --- | --- |
 | account | Owner, currency, lifecycle, eligibility | shared |
-| ledger | Ledger accounts, journal, postings, balance projections, reservations | account, shared |
-| transfer | Transfer state, history, orchestration, request idempotency from 3.6 | account, ledger, shared, outbox from 4.1, risk from 6.2 if applied |
+| ledger | Ledger accounts, journal, postings, booked balance projections | account, shared |
+| transfer | Transfer and reversal records, history, orchestration, idempotency | account, ledger, outbox, shared |
+| outbox | Durable completion events, claims, leases, acknowledgments | None |
+| shared | Exact Money and currency | None |
+
+```mermaid
+flowchart LR
+    Transfer --> Account
+    Transfer --> Ledger
+    Transfer --> Outbox
+    Transfer --> Shared
+    Ledger --> Account
+    Ledger --> Shared
+    Account --> Shared
+```
+
+Arrows point from caller to dependency. Framework wiring in `config` sits outside this business dependency view. Module callers use public commands, queries, or versioned events. Each module controls access to its repositories. See [Modulith checks](../src/test/kotlin/com/finops/ArchitectureTest.kt).
+
+The following directions describe planned capabilities. The [roadmap](roadmap.md) defines their delivery phases.
+
+| Planned capability | Intended ownership | Planned business dependencies |
+| --- | --- | --- |
 | payment | Payment state, provider adapter, recovery, provider idempotency | account, ledger, outbox, risk from 6.2 |
-| outbox | Durable event records, claims, retry metadata, Kafka publisher | shared |
 | reconciliation | Provider/internal comparisons, reports, run history | payment, ledger |
 | risk | Limits and simulated risk results | account, shared |
-| notification | Consumed event identities and simulated delivery | event contracts through explicit named interfaces |
-| shared | Money, currency, and narrowly shared value or event contracts | None |
-| config | Framework wiring | Business modules as needed for wiring |
-
-Additional modules can use shared value types where necessary. Module callers use public commands, queries, or versioned events. Each module controls access to its repositories. Keep adapters behind module boundaries and add interfaces where a genuine boundary needs them.
+| notification | Consumed event identities and simulated delivery | Event contracts through explicit named interfaces |
+| Ledger reservations | Holds and the resulting available balance | Existing Account and Shared boundaries |
+| Outbox delivery | Kafka publication and retry metadata | Existing Outbox boundary |
+| Transfer risk checks, if applied | Risk checks in transfer orchestration | risk from 6.2 |
 
 ## Write and recovery paths
 
-- Transfers use a synchronous orchestration transaction. Validate eligibility under the chosen transaction protocol, lock balance rows in a deterministic order, write balanced postings and projections, and commit the transfer state. Phase 3.6 adds the idempotency result. Starting in 4.1, append the outbox record in the same commit.
-- Keep the transaction on an intercepted Spring entry point or use an explicit transaction template. Verify jOOQ uses the same transaction-bound connection. Business rejections must occur before financial mutations or use a boundary that rolls back those mutations. Name the rollback policy and test it.
-- Publish outbox claims through short database transactions. Call Kafka outside those transactions. Mark a publication complete only after broker acknowledgment. Expired claims recover after crashes and can redeliver the same event ID.
-- Payments persist intent and reservation changes in short transactions. Call the provider outside the transaction. Apply a confirmed outcome in another transaction with guarded transitions and unique financial effect identities. Query provider status or reconcile ambiguous outcomes.
-- Store journal and projections in PostgreSQL. Rebuild projections from journal records and active reservations. Reconciliation reads through module APIs and writes findings for review.
+- Transfers lock Accounts and balance projections in a deterministic order. The transfer, replay binding, sealed journal, postings, balance changes, and completion event commit together. Recoverable database aborts retry after rollback and JDBC cleanup.
+- Transfers and reversals own programmatic transaction boundaries. Funding uses an intercepted Spring transaction. jOOQ participates through the transaction-bound connection. Rejections either occur before financial mutations or roll back the attempt.
+- Phase 4.1 claim and acknowledgment each own a short, committed transaction. An expired lease can be reclaimed with the same event ID and a fresh token. Explicit PostgreSQL test workers exercise these operations.
+- PostgreSQL stores the authoritative journal and its booked balance projection. Privileged maintenance can verify or rebuild projections from sealed postings.
+
+[Business workflows](architecture-workflows.md) trace funding, transfers, reversals, and outbox claims. Future phases place Kafka delivery between the claim and acknowledgment transactions, coordinate provider calls outside financial transactions, add reservations to availability, and record reconciliation findings through module APIs. See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) and the [roadmap](roadmap.md).
+
+## PostgreSQL relationships
+
+```mermaid
+erDiagram
+    ACCOUNT |o..o| LEDGER_ACCOUNT : "has customer liability"
+    LEDGER_ACCOUNT ||--|| LEDGER_ACCOUNT_BALANCE : "has booked projection"
+    JOURNAL_ENTRY ||--|{ LEDGER_POSTING : "contains lines"
+    LEDGER_ACCOUNT ||..o{ LEDGER_POSTING : "receives postings"
+    ACCOUNT ||..o{ TRANSFER : "is source"
+    ACCOUNT ||..o{ TRANSFER : "is destination"
+    JOURNAL_ENTRY ||..o| TRANSFER : "backs transfer"
+    TRANSFER ||..o| TRANSFER_REVERSAL : "has full reversal"
+    JOURNAL_ENTRY ||..o| TRANSFER_REVERSAL : "backs reversal"
+    TRANSFER ||..o| OUTBOX_EVENT : "has completion event"
+```
+
+Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. See [V3–V8 migrations](../src/main/resources/db/migration).
 
 ## Dependency introduction
 
-Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4 adds Kafka, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Use test doubles where they serve the test and keep infrastructure behavior in integration tests.
+Phase 1 establishes Kotlin/JVM, Java 21, Gradle Wrapper and Kotlin DSL, Version Catalog, Spring Boot MVC, Jackson Kotlin, Actuator, HikariCP, PostgreSQL, Flyway, jOOQ, JUnit 5, Testcontainers, Spring Modulith, ktlint, Detekt, EditorConfig, Compose, and GitHub Actions. Verify stable version compatibility and reproducible code generation before pinning versions. Phase 2 adds API security and OpenAPI. Phase 3 adds property testing. Phase 4.2 plans Kafka integration, Phase 5 introduces coroutine dependencies if justified by provider I/O, and Phase 7 adds the observability and profiling tools. Use test doubles where they serve the test and keep infrastructure behavior in integration tests.
 
 See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) for the transaction and recovery trade-offs.
 
@@ -47,7 +101,7 @@ Customers open pending accounts and read their own rows. Operators activate, blo
 
 ## Phase 3.1 shared monetary model
 
-The shared module exposes `Money` and `Currency` from its root package. The core types have no Spring, Jackson, or persistence dependencies. A module-internal Jackson adapter implements the fixed-scale decimal string contract. Account depends on the shared currency enum and enforces EUR as an account rule. Future persistence maps checked minor units and an explicit currency code. See [ADR 0006](adr/0006-money-representation.md).
+The shared module exposes `Money` and `Currency` from its root package. The core types have no Spring, Jackson, or persistence dependencies. A module-internal Jackson adapter implements the fixed-scale decimal string contract. Account depends on the shared currency enum and enforces EUR as an account rule. Ledger postings and transfers persist checked minor units and an explicit currency code. See [ADR 0006](adr/0006-money-representation.md).
 
 ## Phase 3.2 ledger module
 
@@ -64,7 +118,7 @@ PostgreSQL maintains one booked balance per ledger account. V4 backfills existin
 
 Transfer owns immutable completed records and authorized reads. The application service opens one Read Committed transaction through a template. Account locks both customer rows in PostgreSQL UUID order and exposes their owner, currency, and eligibility. Ledger obtains both liability balance locks in ledger UUID order and checks funds and overflow before sealing the debit and credit. The previous projection trigger handles both sides of the booked change. Deferred constraints link each transfer to its exact sealed journal at commit.
 
-Transfer uses the Account and Ledger public APIs. Account remains independent of both financial modules. The database link checks ensure that ordinary SQL writers cannot commit an orphan or a mismatched journal. The actor-scoped business reference protects one financial effect. The test-only HTTP adapter enforces ownership of the source and redacts counterparty fields in history. See [ADR 0009](adr/0009-internal-transfer-transaction.md) and the [OpenAPI contract](api/transfers.openapi.yml).
+Transfer uses the Account and Ledger public APIs. Account remains independent of both financial modules. The database link checks ensure that ordinary SQL writers cannot commit an orphan or a mismatched journal. The actor-scoped business reference protects one financial effect. The gated HTTP adapter enforces ownership of the source and redacts counterparty fields in history. See [ADR 0009](adr/0009-internal-transfer-transaction.md) and the [OpenAPI contract](api/transfers.openapi.yml).
 
 
 ## Phase 3.5 transfer retry
@@ -74,6 +128,10 @@ Transfer retains the Account-then-Ledger lock protocol. Each attempt owns a Read
 ## Phase 3.6 transfer idempotency
 
 Transfer stores the customer-scoped key, versioned fingerprint, and original response on the immutable transfer row. Replay shares the transaction and ownership boundary and performs no additional posting. Rejected transfers leave the key available. Transfer routes default to denied outside the test profile and can be activated in verified environments with `finops.transfers.enabled`. See [ADR 0011](adr/0011-transfer-idempotent-replay.md).
+
+## Phase 3.7 transfer reversal
+
+An authorized admin can reverse an eligible internal transfer within seven elapsed days. The reversal locks both Accounts and rechecks eligibility and funds before Ledger appends an exact inverse journal. The original transfer and journal remain immutable. The reversal record, inverse journal, and both projections share one commit. A matching authorized reversal request can replay the committed result. The route has its own activation flag, `finops.transfers.reversals.enabled`. See [ADR 0012](adr/0012-transfer-reversals.md) and the [reversal workflow](architecture-workflows.md#transfer-reversal).
 
 ## Phase 4.1 transactional outbox
 

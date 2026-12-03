@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 3.7 transfer reversals is implementation-complete and was archived with explicit human approval on 2026-12-02. Phase 3.8 awaits an explicit request.
+Phase 3.8 financial invariant verification is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -16,11 +16,31 @@ Phase 3.7 transfer reversals is implementation-complete and was archived with ex
 | [3.5 — Database concurrency](phases/3.5.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.5-database-concurrency.md) available. Learner evidence pending. |
 | [3.6 — Transfer idempotency](phases/3.6.md) | Complete. Archived on 2026-12-02. | [Walkthrough, exercises, and knowledge check](learning/phase-03.6-transfer-idempotency.md) available. Learner evidence pending. |
 | [3.7 — Transfer reversals](phases/3.7.md) | Complete. Archived on 2026-12-02. See the [canonical spec](../openspec/specs/transfer-reversals/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.7-transfer-reversals.md) available. Learner evidence pending. |
-| 3.8–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [3.8 — Financial invariant verification](phases/3.8.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/financial-invariant-verification/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-03.8-financial-invariant-verification.md) available. Learner evidence pending. |
+| 4–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 3.8 verification
+
+The [OpenSpec design](../openspec/changes/archive/2026-12-03-phase-3-8-financial-invariant-verification/design.md) received explicit implementation approval on 2026-12-03. The [phase record](phases/3.8.md#acceptance-evidence) maps all nine acceptance scenarios to tests. The change adds test code and documentation. Accepted decisions remain in [ADR 0010](adr/0010-postgresql-transfer-concurrency.md), [ADR 0011](adr/0011-transfer-idempotent-replay.md), and [ADR 0012](adr/0012-transfer-reversals.md).
+
+| Check | Observed result |
+| --- | --- |
+| Focused suite and analysis | `./gradlew --no-daemon test --tests '*FinancialInvariant*Test' detekt` passed seven focused checks on PostgreSQL 17.12. Six generated mixed histories ran from seeds 381–383. Seed 384 checked fresh shrink fixtures and failure reporting. |
+| Clean build | `./gradlew --no-daemon clean build` passed on Corretto 21.0.13.1 and PostgreSQL 17.12 Testcontainers. JUnit reported 137 tests with zero failures, errors, or skips. Flyway V1–V7, jOOQ generation, Java and Kotlin compilation, ktlint, Detekt, and Modulith verification passed. The pre-archive clean build repeated all 137 tests with the same result. |
+| OpenSpec and workspace | All nine tasks were complete at archive. The [canonical spec](../openspec/specs/financial-invariant-verification/spec.md) contains all three requirements and nine scenarios from the reviewed delta. Strict validation of main specs and archived changes passed. Repository links and whitespace checks passed. |
+
+### Independent review handoff
+
+| Area | Source |
+| --- | --- |
+| Kotlin/JVM, exact arithmetic and financial correctness | Review seed reproduction, shrink isolation, command eligibility, and wide signed totals in the [command model](../src/test/kotlin/com/finops/transfer/invariants/MixedFinancialModel.kt) and [property tests](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantIntegrationTest.kt). |
+| Spring, transaction ownership and concurrency | Follow the [retry wrapper](../src/main/kotlin/com/finops/transfer/internal/TransferTransaction.kt) and the [controlled schedules](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantSchedulesTest.kt). Check rollback timing, the Account-then-Ledger lock order, listener scope, and fault cleanup. |
+| Module boundaries, security and maintainability | The [test adapter](../src/test/kotlin/com/finops/transfer/invariants/InvariantHistory.kt) uses the application services and synthetic identities. Review independent queries and committed snapshot scope in the [JDBC observer](../src/test/kotlin/com/finops/transfer/invariants/InvariantSnapshot.kt). The existing HTTP authorization and Modulith suites remain part of the full build. |
+| Low severity, verification limit | Tests cover EUR-only histories and selected schedules. The use of a disposable database without unrelated writers is part of the whole-table snapshot and shared-cash checks. Network loss during a real commit acknowledgment is outside the [fault tests](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantSchedulesTest.kt). |
 
 ## Phase 3.7 verification
 
@@ -172,4 +192,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-Phase 3.8 starts only by explicit request.
+[Phase 4.1 — Transactional outbox](phases/4.1.md) is next in the roadmap and awaits an explicit request.

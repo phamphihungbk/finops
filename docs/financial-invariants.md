@@ -61,3 +61,7 @@ A transfer success binds the request key for the life of the immutable transfer.
 ## Phase 3.7 transfer reversal guarantees
 
 An authorized admin can append one exact inverse journal within seven elapsed days while both accounts are active. An insufficient-funds rejection leaves the original transfer available for retry until its original deadline. A unique reversal link and reciprocal journal checks protect the effect in PostgreSQL. The admin identity, reason, replay binding, inverse journal, and both projections share the commit. The participant views expose the reversal timestamp. See [ADR 0012](adr/0012-transfer-reversals.md).
+
+## Phase 3.8 verification
+
+Seeded mixed histories and controlled PostgreSQL schedules verify existing funding, transfer, and reversal guarantees together. The test suite compares a command model with committed effects and independently reconstructs projected balances from sealed postings. It also checks failed attempts through a separate JDBC session and verifies that a competing duplicate and retry commit one effect. See the [acceptance evidence](phases/3.8.md#acceptance-evidence), [ADR 0010](adr/0010-postgresql-transfer-concurrency.md), [ADR 0011](adr/0011-transfer-idempotent-replay.md), and [ADR 0012](adr/0012-transfer-reversals.md).

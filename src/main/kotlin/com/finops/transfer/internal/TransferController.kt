@@ -5,6 +5,7 @@ import com.finops.account.AccountId
 import com.finops.account.CustomerId
 import com.finops.shared.Currency
 import com.finops.shared.Money
+import com.finops.shared.sqlState
 import com.finops.transfer.TransferCommand
 import com.finops.transfer.TransferId
 import com.finops.transfer.TransferResult

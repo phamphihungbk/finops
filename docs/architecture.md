@@ -4,7 +4,7 @@ Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce 
 
 ## System context
 
-This view covers the implementation through Phase 4.3. API clients use one Spring Boot deployment backed by PostgreSQL.
+This view covers the implementation through Phase 5.1. API clients use one Spring Boot deployment backed by PostgreSQL.
 
 ```mermaid
 flowchart LR
@@ -30,12 +30,13 @@ The issuer link applies to environments configured for external JWT validation. 
 | Implemented module | Owns | Direct business dependencies |
 | --- | --- | --- |
 | account | Owner, currency, lifecycle, eligibility | shared |
-| ledger | Ledger accounts, journal, postings, booked balance projections | account, shared |
+| ledger | Ledger accounts, journal, postings, booked balance projections, and holds | account, shared |
 | transfer | Transfer and reversal records, history, orchestration, idempotency | account, ledger, outbox, shared |
 | outbox | Durable completion events, leases, retries, parking and release, Kafka publication | eventdelivery |
 | eventdelivery | Versioned wire codec, delivery settings, and recovery metrics binding | None |
 | transfercompletion | Kafka consumer, quarantine, replay, receipts, and completion projection | eventdelivery |
 | eventoperator | Internal CLI orchestration and diagnostics | eventdelivery, transfercompletion |
+| payment | Immutable outbound intent, reservation lifecycle, release authority, guarded provider evidence, in-process simulator | account, ledger, shared |
 | shared | Exact Money and currency | None |
 
 ```mermaid
@@ -51,6 +52,9 @@ flowchart LR
     TransferCompletion --> EventDelivery
     EventOperator --> EventDelivery
     EventOperator --> TransferCompletion
+    Payment --> Account
+    Payment --> Ledger
+    Payment --> Shared
 ```
 
 Arrows point from caller to dependency. Framework wiring in `config` sits outside this business dependency view. Module callers use public commands, queries, or versioned events. Each module controls access to its repositories. See [Modulith checks](../src/test/kotlin/com/finops/ArchitectureTest.kt).
@@ -59,11 +63,10 @@ The following directions describe planned capabilities. The [roadmap](roadmap.md
 
 | Planned capability | Intended ownership | Planned business dependencies |
 | --- | --- | --- |
-| payment | Payment state, provider adapter, recovery, provider idempotency | account, ledger, outbox, risk from 6.2 |
+| Payment dispatch and settlement | Provider dispatch and recovery, application of confirmed payment outcomes | Payment, Account, and Ledger boundaries |
 | reconciliation | Provider/internal comparisons, reports, run history | payment, ledger |
 | risk | Limits and simulated risk results | account, shared |
 | notification | Consumed event identities and simulated delivery | Event contracts through explicit named interfaces |
-| Ledger reservations | Holds and the resulting available balance | Existing Account and Shared boundaries |
 | Transfer risk checks, if applied | Risk checks in transfer orchestration | risk from 6.2 |
 
 ## Write and recovery paths
@@ -72,8 +75,9 @@ The following directions describe planned capabilities. The [roadmap](roadmap.md
 - Transfers and reversals own programmatic transaction boundaries. Funding uses an intercepted Spring transaction. jOOQ participates through the transaction-bound connection. Rejections either occur before financial mutations or roll back the attempt.
 - Claim and acknowledgment each own a short, committed transaction. When enabled, Kafka publication runs between them. An unpublished event can be reclaimed with the same event ID and a fresh token after both lease expiry and its retry deadline. The Kafka consumer commits its effect or matching durable quarantine before its offset.
 - PostgreSQL stores the authoritative journal and its booked balance projection. Privileged maintenance can verify or rebuild projections from sealed postings.
+- Payment creation checks owned currency and creates a version-zero intent. Guarded evidence updates compare the provider snapshot to the immutable intent under a Payment row lock. Reserve and cancel coordinate Account, Ledger balance, and Payment locks before changing the hold. New journal debits must leave booked funds covering the remaining active holds.
 
-[Business workflows](architecture-workflows.md) trace funding, transfers, reversals, and outbox claims. Future phases coordinate provider calls outside financial transactions, add reservations to availability, and record reconciliation findings through module APIs. See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) and the [roadmap](roadmap.md).
+[Business workflows](architecture-workflows.md) trace funding, transfers, reversals, outbox claims, and payment reservations. Future phases coordinate provider calls outside financial transactions and record reconciliation findings through module APIs. See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) and the [roadmap](roadmap.md).
 
 ## PostgreSQL relationships
 
@@ -84,6 +88,26 @@ erDiagram
     JOURNAL_ENTRY ||--|{ LEDGER_POSTING : "contains lines"
     LEDGER_ACCOUNT ||..o{ LEDGER_POSTING : "receives postings"
     ACCOUNT ||..o{ TRANSFER : "is source"
+    ACCOUNT ||--o{ PAYMENT : "is payment source"
+    PAYMENT {
+        uuid id PK
+        uuid provider_request_id UK
+        uuid source_account_id FK
+        bigint amount_minor
+        bigint version
+        bigint provider_revision
+        bigint ambiguous_attempt
+    }
+    PAYMENT ||--o| LEDGER_HOLD : "has durable hold"
+    LEDGER_ACCOUNT ||--o{ LEDGER_HOLD : "reserves liability"
+    JOURNAL_ENTRY |o..o| LEDGER_HOLD : "backs consumption"
+    LEDGER_HOLD {
+        uuid payment_id PK, FK
+        uuid ledger_account_id FK
+        uuid consumption_journal_id FK, UK
+        bigint amount_minor
+        text status
+    }
     ACCOUNT ||..o{ TRANSFER : "is destination"
     JOURNAL_ENTRY ||..o| TRANSFER : "backs transfer"
     TRANSFER ||..o| TRANSFER_REVERSAL : "has full reversal"
@@ -109,7 +133,7 @@ erDiagram
     }
 ```
 
-Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. See [V3–V12 migrations](../src/main/resources/db/migration).
+Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. Payment links to an Account and matching currency. Its version, evidence revision, and latest ambiguous attempt record distinct facts. A Ledger hold inherits its source, currency, and amount from the payment intent. V14 validates the committed pair and the journal link for test-only consumption. See [V3–V14 migrations](../src/main/resources/db/migration).
 
 ## Dependency introduction
 
@@ -141,7 +165,7 @@ A Spring transaction claims the reference, provisions any liability, and assembl
 
 ## Phase 3.3 ledger balance projection
 
-PostgreSQL maintains one booked balance per ledger account. V4 backfills existing accounts from sealed history and provisions zero rows for new ledger accounts. Sealing updates projections in the journal transaction using wide deltas and ordered row locks. Ledger retains ownership of postings and projection writes. Account exposes an owner-and-currency query to Ledger, preserving the existing dependency direction. The owner-only endpoint derives availability from booked because holds are absent. Privileged maintenance verifies or rebuilds projections against authoritative postings. See [ADR 0008](adr/0008-ledger-balance-projection.md).
+PostgreSQL maintains one booked balance per ledger account. V4 backfills existing accounts from sealed history and provisions zero rows for new ledger accounts. Sealing updates projections in the journal transaction using wide deltas and ordered row locks. Ledger retains ownership of postings and projection writes. Account exposes an owner-and-currency query to Ledger, preserving the existing dependency direction. The owner-only endpoint combines the V4 booked projection with [active holds](#phase-52-balance-reservations) to derive availability. Privileged maintenance verifies or rebuilds projections against authoritative postings. See [ADR 0008](adr/0008-ledger-balance-projection.md).
 
 
 ## Phase 3.4 transfer module
@@ -175,3 +199,13 @@ The publisher sends one event at a time between Outbox claim and acknowledgment 
 ## Phase 4.3 event failure recovery
 
 Only the affected Kafka partition waits through backoff or a known offset gap. A permanent failure advances after the restricted consumer commits durable quarantine. An operator can replay one quarantined original through the same consumer effect without changing group offsets. A separate permission can release one parked publication so the normal publisher can reclaim it. See [ADR 0015](adr/0015-event-failure-recovery.md).
+
+
+## Phase 5.1 payment state machine
+
+Payment owns intent and provider knowledge. The internal creation path checks Account ownership and currency. Eligibility and available funds are checked in the [separate reservation transaction](#phase-52-balance-reservations). A guarded PostgreSQL operation applies matching evidence or the latest ambiguous observation after submission has started. Provider evidence can advance while the local lifecycle remains `SUBMISSION_STARTED`. The deterministic in-memory simulator is used by tests. See [ADR 0016](adr/0016-payment-domain-and-state-machine.md).
+
+
+## Phase 5.2 balance reservations
+
+Payment calls Ledger's public reserve and cancel operations inside a Read Committed transaction. PostgreSQL verifies ownership and version, locks Account → Ledger balance → Payment, then inserts or releases the hold and advances the lifecycle. Ledger sums active holds for availability, and the journal seal enforces the same floor for permitted SQL debits. Production grants enable guarded reserve and cancel calls. The settlement source classification exists only in an isolated test fixture. See [ADR 0017](adr/0017-balance-reservations.md).

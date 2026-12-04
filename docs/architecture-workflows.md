@@ -1,6 +1,6 @@
 # Architecture workflows
 
-These views describe implemented behavior through Phase 4.3. See the [architecture overview](architecture.md) for runtime boundaries, module dependencies, and database relationships.
+These views describe implemented behavior through Phase 5.1. See the [architecture overview](architecture.md) for runtime boundaries, module dependencies, and database relationships.
 
 ## Synthetic funding
 
@@ -50,7 +50,7 @@ flowchart TD
     Decision -->|Authorized match| Replay["Return stored receipt"]
     Decision -->|Conflict or rejection| Reject["Reject without a new effect"]
     Decision -->|New transfer| Claim["Insert transfer and replay binding"]
-    Claim -->|Insert won| Ledger["Check locked funds and seal journal"]
+    Claim -->|Insert won| Ledger["Check locked available funds and seal journal"]
     Claim -->|Insert collision| Collision["Resolve winning row"]
     Ledger --> Outbox["Append TransferCompleted v1"]
     Outbox --> Commit["Commit financial effect and event"]
@@ -63,11 +63,11 @@ flowchart TD
     Retry -->|No| Failure["Report storage failure"]
 ```
 
-The collision path resolves to a replay or conflict. The retry loop sits outside `TransactionTemplate.execute()`. It requires confirmed rollback and a recognized PostgreSQL deadlock or serialization abort, with at most three total attempts. See [TransferService](../src/main/kotlin/com/finops/transfer/TransferService.kt), [TransferTransaction](../src/main/kotlin/com/finops/transfer/internal/TransferTransaction.kt), [idempotency ADR](adr/0011-transfer-idempotent-replay.md), and [confirmed-abort regression](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantSchedulesTest.kt).
+The collision path resolves to a replay or conflict. The retry loop sits outside `TransactionTemplate.execute()`. It requires confirmed rollback and a recognized PostgreSQL deadlock or serialization abort, with at most three total attempts. See [TransferService](../src/main/kotlin/com/finops/transfer/TransferService.kt), [RetryingTransaction](../src/main/kotlin/com/finops/shared/RetryingTransaction.kt), [idempotency ADR](adr/0011-transfer-idempotent-replay.md), and [confirmed-abort regression](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantSchedulesTest.kt).
 
 ## Transfer reversal
 
-The enabled route requires admin scope and actor identity. The application can resolve a matching replay before posting. For a fresh reversal it locks both Accounts and rechecks collisions and eligibility, including the seven-day deadline from the original completion time. Ledger checks the original recipient's funds and the original sender's balance capacity before posting the exact inverse.
+The enabled route requires admin scope and actor identity. The application can resolve a matching replay before posting. For a fresh reversal it locks both Accounts and rechecks collisions and eligibility, including the seven-day deadline from the original completion time. Ledger checks the original recipient’s available funds after active holds and the original sender’s booked balance capacity before posting the exact inverse.
 
 ```mermaid
 flowchart TD
@@ -82,7 +82,7 @@ flowchart TD
     Eligible -->|No| Reject
     Eligible -->|Yes| Claim["Insert reversal and binding"]
     Claim -->|Insert collision| Collision["Resolve winning reversal"]
-    Claim -->|Insert won| Inverse["Lock and check balances"]
+    Claim -->|Insert won| Inverse["Lock and check available debit funds and booked credit range"]
     Inverse -->|Eligible| Seal["Seal inverse journal and apply projections"]
     Inverse -->|Rejected| Rollback["Roll back reversal attempt"]
     Rollback --> Reject
@@ -168,3 +168,55 @@ sequenceDiagram
 ```
 
 Replay leaves live offsets unchanged. The per-entry replay guard prevents overlapping processing and allows recovery to detect an interrupted attempt. Release preserves the immutable event and starts a fresh attempt burst. The normal publisher obtains a new token before sending. See [operator grants](../scripts/grant-event-recovery-operators.sql) and [ADR 0015](adr/0015-event-failure-recovery.md).
+
+
+## Payment intent and provider evidence
+
+```mermaid
+sequenceDiagram
+    participant C as Internal caller
+    participant P as Payment module
+    participant A as Account ownership
+    participant D as Guarded PostgreSQL operation
+    participant T as Integration fixture
+    participant S as In-memory simulator
+    C->>P: Create intent with source and exact Money
+    P->>A: Verify owner and currency
+    P->>D: Commit CREATED intent and both IDs
+    D-->>P: Return committed version-zero intent
+    P-->>C: Return created intent
+    opt Evidence path exercised by tests
+        T->>D: Seed SUBMISSION_STARTED and active hold as migration owner
+        T->>S: Submit with persisted provider request ID
+        S-->>T: Matched snapshot or ambiguous observation
+        T->>P: Record observation and expected payment version
+        P->>D: Match intent and guard the transition
+        D-->>P: Commit new evidence or return a no-op or conflict
+        P-->>T: Return transition result
+    end
+```
+
+The simulator is process-local. A timeout before execution and a response lost after execution produce the same ambiguous observation. A matching status lookup in the simulator can distinguish the two provider-side states. Phase 5.3 adds the production provider call. An active hold protects funds while the outcome is unresolved. A confirmed provider result leaves the local lifecycle at `SUBMISSION_STARTED` until the later financial effect commits. See [ADR 0016](adr/0016-payment-domain-and-state-machine.md).
+
+## Payment reservation and cancellation
+
+```mermaid
+flowchart TD
+    Command["Internal reserve or cancel"] --> Begin["Start Read Committed attempt"]
+    Begin --> Lock["Verify owner and lock Account, balance, then Payment"]
+    Lock --> Decision{"Exact retry or valid state change?"}
+    Decision -->|Exact retry| Read["Read original hold result"]
+    Decision -->|Rejected| Reject["Return typed rejection"]
+    Decision -->|Reserve| Funds["Check active account and available funds"]
+    Funds -->|Eligible| Reserve["Create hold and advance payment to RESERVED"]
+    Funds -->|Insufficient or inactive| Reject
+    Decision -->|Cancel| Cancel["Release hold and advance payment to CANCELLED"]
+    Reserve --> Commit["Validate paired state and commit"]
+    Cancel --> Commit
+    Read --> Commit
+    Commit --> Result["Return committed result"]
+    Begin -.->|Confirmed retryable abort| Retry["Finish rollback and JDBC cleanup"]
+    Retry -->|Attempts remain| Begin
+```
+
+A hold changes availability and leaves the booked projection unchanged. Cancelling a reserved intent on a blocked account releases the hold while the Account block stays in force. Ambiguity and elapsed time preserve the hold. The settlement fixture demonstrates consumption and the matching booked debit in one commit. A production settlement operation and clearing entries belong to Phase 5.4. See [PaymentService](../src/main/kotlin/com/finops/payment/PaymentService.kt), [LedgerReservations](../src/main/kotlin/com/finops/ledger/LedgerReservations.kt), and [V14](../src/main/resources/db/migration/V14__balance_reservations.sql).

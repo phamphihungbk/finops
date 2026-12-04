@@ -33,3 +33,5 @@ Aggregating on every read accesses append-only history directly, but touches mor
 ## Transfer funds check
 
 Phase 3.4 locks the two customer projections in ledger-account UUID order and checks the current booked balance before sealing. The restricted role uses a dedicated lock-and-read function. The V4 seal remains the projection writer and validates the final nonnegative and signed range bounds. See [ADR 0009](0009-internal-transfer-transaction.md).
+
+[ADR 0017](0017-balance-reservations.md) applies these boundaries to payment reservation, cancellation, and hold-aware debits.

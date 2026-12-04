@@ -69,3 +69,8 @@ Seeded mixed histories and controlled PostgreSQL schedules verify existing fundi
 ## Phase 4.1 outbox guarantee
 
 Each new internal transfer must commit one `TransferCompleted` v1 event with the matching expected event ID and completion instant. PostgreSQL rejects missing, orphaned, duplicate, or mismatched events even for permitted SQL writers. Transfer replays, rejections, funding, and reversals produce no completion event. Publication claims and acknowledgments operate on committed outbox rows in separate short transactions. See [ADR 0013](adr/0013-transactional-outbox.md).
+
+
+## Phase 5.2 hold guarantees
+
+An active hold binds the full immutable amount of one payment to its source liability. Payment lifecycle and hold state commit together. Ledger derives availability from booked funds less the exact active sum, and rejects a journal debit that would leave booked funds below that sum. The guard applies to SQL sealing under the runtime role. Pre-submission cancellation releases the hold and terminates the intent atomically. Pending and ambiguous outcomes keep the hold in place. Settlement and its matching booked debit share a commit in the PostgreSQL fixture. See [ADR 0017](adr/0017-balance-reservations.md).

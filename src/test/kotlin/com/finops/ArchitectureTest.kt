@@ -4,6 +4,7 @@ import com.finops.account.AccountEligibility
 import com.finops.account.AccountOwnership
 import com.finops.account.internal.AccountController
 import com.finops.account.internal.PostgresAccountRepository
+import com.finops.ledger.LedgerReservations
 import com.finops.ledger.LedgerService
 import com.finops.ledger.LedgerTransfers
 import com.finops.ledger.internal.AccountBalanceController
@@ -11,6 +12,9 @@ import com.finops.ledger.internal.LedgerBalanceQuery
 import com.finops.ledger.internal.PostgresLedgerRepository
 import com.finops.outbox.OutboxAppender
 import com.finops.outbox.internal.OutboxWorker
+import com.finops.payment.PaymentService
+import com.finops.payment.internal.PaymentTransitions
+import com.finops.payment.internal.SimulatedPaymentProvider
 import com.finops.shared.Currency
 import com.finops.shared.Money
 import com.finops.shared.internal.MoneyJson
@@ -42,6 +46,7 @@ class ArchitectureTest {
     assertThat(ledger.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
       .containsOnly("account", "shared")
     assertThat(ledger.isExposed(LedgerTransfers::class.java)).isTrue()
+    assertThat(ledger.isExposed(LedgerReservations::class.java)).isTrue()
     modules.verify()
   }
 
@@ -66,6 +71,18 @@ class ArchitectureTest {
       }.toList(),
     )
       .containsOnly("eventdelivery")
+    modules.verify()
+  }
+
+  @Test
+  fun `payment uses public account ledger and shared APIs without delivery dependencies`() {
+    val modules = ApplicationModules.of(FinOpsApplication::class.java)
+    val payment = modules.getModuleByName("payment").orElseThrow()
+    assertThat(payment.isExposed(PaymentService::class.java)).isTrue()
+    assertThat(payment.isExposed(PaymentTransitions::class.java)).isFalse()
+    assertThat(payment.isExposed(SimulatedPaymentProvider::class.java)).isFalse()
+    assertThat(payment.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
+      .containsOnly("account", "ledger", "shared")
     modules.verify()
   }
 }

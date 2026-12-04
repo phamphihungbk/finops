@@ -51,11 +51,10 @@ class LedgerTransfers internal constructor(private val ledger: PostgresLedgerRep
   }
 
   private fun checkBalances(debit: LedgerAccountId, credit: LedgerAccountId, minorUnits: Long) {
-    val booked = ledger.lockTransferBalances(debit, credit)
-    check(booked.size == 2) { "A transfer balance projection is missing" }
+    val balances = ledger.lockTransferBalances(debit, credit)
     val rejection = when {
-      booked.getValue(debit) < minorUnits -> LedgerTransferRejection.INSUFFICIENT_FUNDS
-      booked.getValue(credit) > Long.MAX_VALUE - minorUnits -> LedgerTransferRejection.BALANCE_LIMIT
+      balances.availableDebit < minorUnits -> LedgerTransferRejection.INSUFFICIENT_FUNDS
+      balances.bookedCredit > Long.MAX_VALUE - minorUnits -> LedgerTransferRejection.BALANCE_LIMIT
       else -> null
     }
     if (rejection != null) throw LedgerTransferRejected(rejection)

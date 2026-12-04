@@ -34,7 +34,7 @@ class TransferService internal constructor(
   private val ownership: AccountOwnership,
   private val outbox: OutboxAppender,
 ) {
-  private val transaction = TransferTransaction(manager)
+  private val transaction = TransferTransaction(manager, name = "internal-transfer")
 
   // This operation owns the outermost transaction so translated failures are already rolled back.
   @Transactional(propagation = Propagation.NEVER)

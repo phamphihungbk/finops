@@ -7,7 +7,9 @@ import com.finops.ledger.AccountBalance
 import com.finops.shared.Money
 import com.finopsdb.jooq.Tables.LEDGER_ACCOUNT
 import com.finopsdb.jooq.Tables.LEDGER_ACCOUNT_BALANCE
+import com.finopsdb.jooq.Tables.LEDGER_HOLD
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -19,7 +21,11 @@ internal class LedgerBalanceQuery(private val ownership: AccountOwnership, priva
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   fun findOwned(accountId: AccountId, customerId: CustomerId): AccountBalance? {
     val currency = ownership.ownedCurrency(accountId, customerId) ?: return null
-    val projection = db.select(LEDGER_ACCOUNT.CURRENCY, LEDGER_ACCOUNT_BALANCE.BOOKED_MINOR)
+    val heldMinor = DSL.field(
+      DSL.select(DSL.sum(LEDGER_HOLD.AMOUNT_MINOR)).from(LEDGER_HOLD)
+        .where(LEDGER_HOLD.LEDGER_ACCOUNT_ID.eq(LEDGER_ACCOUNT.ID).and(LEDGER_HOLD.STATUS.eq("ACTIVE"))),
+    )
+    val projection = db.select(LEDGER_ACCOUNT.CURRENCY, LEDGER_ACCOUNT_BALANCE.BOOKED_MINOR, heldMinor)
       .from(LEDGER_ACCOUNT)
       .leftJoin(LEDGER_ACCOUNT_BALANCE).on(LEDGER_ACCOUNT_BALANCE.LEDGER_ACCOUNT_ID.eq(LEDGER_ACCOUNT.ID))
       .where(LEDGER_ACCOUNT.CUSTOMER_ACCOUNT_ID.eq(accountId.value))
@@ -33,6 +39,8 @@ internal class LedgerBalanceQuery(private val ownership: AccountOwnership, priva
       }
       stored
     }
-    return AccountBalance(accountId, Money.ofMinorUnits(minor, currency))
+    val held = projection?.get(heldMinor)?.longValueExact() ?: 0L
+    if (held < 0 || held > minor) throw BalanceIntegrityException()
+    return AccountBalance(accountId, Money.ofMinorUnits(minor, currency), Money.ofMinorUnits(minor - held, currency))
   }
 }

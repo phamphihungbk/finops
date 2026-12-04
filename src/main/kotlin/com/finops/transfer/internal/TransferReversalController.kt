@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.finops.shared.sqlState
 import com.finops.transfer.TransferId
 import jakarta.servlet.http.HttpServletRequest
 import java.net.URI

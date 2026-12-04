@@ -1,0 +1,22 @@
+package com.finops.payment.internal
+
+import com.finops.payment.PaymentObservation
+import com.finops.payment.ProviderIntent
+import com.finops.payment.ProviderRequestId
+
+internal interface PaymentProvider {
+  fun submit(requestId: ProviderRequestId, intent: ProviderIntent): ProviderSubmission
+
+  fun status(requestId: ProviderRequestId): ProviderStatus
+}
+
+internal sealed interface ProviderSubmission {
+  data class Confirmed(val snapshot: PaymentObservation.Snapshot) : ProviderSubmission
+  data object Ambiguous : ProviderSubmission
+  data object IntentConflict : ProviderSubmission
+}
+
+internal sealed interface ProviderStatus {
+  data class Found(val snapshot: PaymentObservation.Snapshot) : ProviderStatus
+  data object NotExecuted : ProviderStatus
+}

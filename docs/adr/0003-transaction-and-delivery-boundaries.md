@@ -11,3 +11,7 @@ Keep all external calls outside financial database transactions. A provider time
 [ADR 0013](0013-transactional-outbox.md) applies this boundary to the transfer completion outbox and defines the PostgreSQL claim and acknowledgment rules.
 
 [ADR 0014](0014-kafka-transfer-event-delivery.md) applies this boundary to Kafka publication and the atomic consumer receipt and projection.
+
+[ADR 0016](0016-payment-domain-and-state-machine.md) applies the boundary to durable payment intent and separate provider evidence before the later reservation, dispatch, and settlement slices.
+
+[ADR 0017](0017-balance-reservations.md) applies these boundaries to payment reservation, cancellation, and hold-aware debits.

@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 4.3 event failure recovery is implementation-complete and was archived with explicit human approval on 2026-12-03. Learner evidence is pending.
+Phase 5.2 balance reservations is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -20,11 +20,45 @@ Phase 4.3 event failure recovery is implementation-complete and was archived wit
 | [4.1 — Transactional outbox](phases/4.1.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/transactional-outbox/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-04.1-transactional-outbox.md) available. Learner evidence pending. |
 | [4.2 — Kafka integration](phases/4.2.md) | Complete. Archived on 2026-12-03. See the [canonical spec](../openspec/specs/transfer-event-delivery/spec.md). | [Walkthrough, exercises, and knowledge check](learning/phase-04.2-kafka-integration.md) available. Learner evidence pending. |
 | [4.3 — Event failure recovery](phases/4.3.md) | Complete. Archived on 2026-12-03. See the [archive review](../openspec/changes/archive/2026-12-03-phase-4-3-event-failure-recovery/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-04.3-event-failure-recovery.md) available. Learner evidence pending. |
-| 5–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [5.1 — Payment domain and state machine](phases/5.1.md) | Complete and archived. See the [reviewed change](../openspec/changes/archive/2026-12-03-phase-5-1-payment-domain-and-state-machine/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.1-payment-domain-and-state-machine.md) available. Learner evidence pending. |
+| [5.2 — Balance reservations](phases/5.2.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-2-balance-reservations/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.2-balance-reservations.md) available. Learner evidence pending. |
+| 5.3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 5.2 verification
+
+The [acceptance evidence](phases/5.2.md#acceptance-evidence) maps all 29 scenarios to executed checks. [ADR 0017](adr/0017-balance-reservations.md) records the approved boundaries and coordinated rollout.
+
+| Check | Observed result |
+| --- | --- |
+| Clean build | `./gradlew --no-daemon clean build` passed 227 tests, including 28 Phase 5.2 checks on PostgreSQL 17.12. Flyway V1–V14, jOOQ generation, compilation, ktlint, Detekt, and Modulith passed. |
+| Pre-archive rerun | The focused PostgreSQL and Modulith suite passed 34 tests with zero failures, errors, or skips. All 29 scenarios were covered. |
+| Financial and permission evidence | Barrier-controlled schedules proved both commit orders for holds against transfers and reversals. Permitted SQL could not spend reserved funds. Independent sessions observed rollback and resource cleanup before retry. The PostgreSQL consumption fixture applied the matching debit and hold change atomically. |
+| Upgrade and documentation | Upgraded a V13 database while preserving payment, reversal, transfer, journal, projection, and outbox history. Verified denial before the V14 grant and hold-aware behavior after it. Rendered all 11 architecture diagrams, resolved local documentation links, and passed strict OpenSpec validation. The [canonical spec](../openspec/specs/balance-reservations/spec.md) retains all seven reviewed requirements. Strict validation passed eight canonical specs and ten archived changes. |
+
+Deployment orchestration and production provider settlement were outside this verification run. See the [review handoff](phases/5.2.md#independent-review-handoff).
+
+## Phase 5.1 verification
+
+The [acceptance evidence](phases/5.1.md#acceptance-evidence) maps all 23 scenarios to PostgreSQL or deterministic simulator tests. [ADR 0016](adr/0016-payment-domain-and-state-machine.md) records the approved boundaries and the [payment workflow](architecture-workflows.md#payment-intent-and-provider-evidence) shows the internal create path and fixture-only submission state.
+
+| Check | Observed result |
+| --- | --- |
+| Focused container and Modulith checks | `./gradlew --no-daemon test --tests 'com.finops.payment.*' --tests '*ArchitectureTest' detekt` passed 22 tests before archive, with zero failures, errors, or skips. PostgreSQL 17.12 verified the V12 upgrade, guarded access, two-session serialization, and rollback. |
+| Complete build | `./gradlew --no-daemon clean build` passed all 199 tests with zero failures, errors, or skips, including 19 payment tests. Flyway V1–V13, jOOQ generation, compilation, ktlint, Detekt, Modulith, and JAR assembly passed. |
+| Architecture and OpenSpec | All ten Mermaid views rendered in headless Chrome. Local links resolved and the evidence table matched all 23 scenarios. The [canonical payment state machine spec](../openspec/specs/payment-state-machine/spec.md) preserves all seven requirements. After archive, strict OpenSpec validation passed seven canonical specs and nine archived changes. |
+
+### Independent review handoff
+
+| Area | Source |
+| --- | --- |
+| Kotlin, Spring, and authorization | Review [PaymentService](../src/main/kotlin/com/finops/payment/PaymentService.kt) and [ownership lookup](../src/main/kotlin/com/finops/account/AccountOwnership.kt). Creation verifies the owned currency and does not authorize reservations. |
+| SQL, transactions, and permissions | Review [V13](../src/main/resources/db/migration/V13__payment_state_machine.sql), [runtime grants](../scripts/grant-payment-runtime.sql), and the [two-session tests](../src/test/kotlin/com/finops/payment/PaymentDatabaseIntegrationTest.kt). |
+| Evidence and ambiguity | Review the [transition checks](../src/test/kotlin/com/finops/payment/PaymentTransitionsIntegrationTest.kt) and [simulator](../src/main/kotlin/com/finops/payment/internal/SimulatedPaymentProvider.kt). |
+| Low severity, verification limit | Phase 5.1 exercises provider outcomes in memory and guard behavior in PostgreSQL. Provider networking and restart recovery belong to later slices. |
 
 ## Phase 4.3 verification
 
@@ -256,4 +290,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-[Phase 5.1](phases/5.1.md) awaits an explicit request.
+Phase 5.3 awaits an explicit request.

@@ -123,55 +123,6 @@ class TransferIdempotencyMigrationTest {
     assertThat(jdbc.queryForObject("select count(*) from finops.ledger_posting", Int::class.java)).isEqualTo(6)
   }
 
-  private fun stageInverse(jdbc: JdbcTemplate, original: UUID, oldEntry: UUID, id: UUID, variant: String = "") {
-    val entry = UUID.randomUUID()
-    if (variant != "orphan") insertReversal(jdbc, id, original, entry)
-    if (variant == "no-journal") return
-    jdbc.update(
-      "insert into finops.journal_entry values (?, 'TRANSFER_REVERSAL', ?, 'EUR', now(), now(), false)",
-      entry,
-      id,
-    )
-    jdbc.update(
-      """
-      insert into finops.ledger_posting
-      select ?, line_number, ledger_account_id, currency,
-        case when direction = 'CREDIT' then 'DEBIT' else 'CREDIT' end,
-        case when ? = 'wrong' or (? = 'extra' and direction = 'CREDIT') then 29 else amount_minor end
-      from finops.ledger_posting where journal_entry_id = ? and (? <> 'missing' or line_number = 1)
-      """.trimIndent(),
-      entry,
-      variant,
-      variant,
-      oldEntry,
-      variant,
-    )
-    if (variant == "extra") {
-      jdbc.update(
-        """
-        insert into finops.ledger_posting
-        select journal_entry_id, 3, ledger_account_id, currency, direction, 1
-        from finops.ledger_posting where journal_entry_id = ? and direction = 'DEBIT'
-        """.trimIndent(),
-        entry,
-      )
-    }
-    jdbc.update("update finops.journal_entry set sealed = true where id = ?", entry)
-  }
-
-  private fun insertReversal(jdbc: JdbcTemplate, id: UUID, original: UUID, entry: UUID) {
-    jdbc.update(
-      """
-      insert into finops.transfer_reversal
-      values (?, ?, ?, now(), 'urn:finops:test', 'operator', 'Correction', ?, 1, repeat('a',64))
-      """.trimIndent(),
-      id,
-      original,
-      entry,
-      UUID.randomUUID(),
-    )
-  }
-
   private fun assertMigrated(jdbc: JdbcTemplate) {
     val legacy = jdbc.queryForMap("select id, idempotency_key, replay_body from finops.transfer")
     assertThat(legacy["idempotency_key"]).isNull()

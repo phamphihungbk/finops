@@ -9,9 +9,9 @@ import com.finops.ledger.FundingResult
 import com.finops.ledger.LedgerService
 import com.finops.shared.Currency
 import com.finops.shared.Money
+import com.finops.shared.sqlState
 import com.finops.transfer.TransferResult.Rejection
 import com.finops.transfer.internal.TransferTransaction
-import com.finops.transfer.internal.sqlState
 import java.sql.SQLException
 import java.util.UUID
 import java.util.concurrent.Executors

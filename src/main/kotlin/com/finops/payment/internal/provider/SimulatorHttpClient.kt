@@ -163,7 +163,8 @@ internal class SimulatorHttpClient(private val settings: ProviderSettings, crede
 
 private class InvalidProviderBody : IOException("Simulator response exceeded the size limit")
 
-private class BoundedProviderBody : HttpResponse.BodySubscriber<ByteArray> {
+internal class BoundedProviderBody(private val maxBytes: Int = MAX_WIRE_BYTES) :
+  HttpResponse.BodySubscriber<ByteArray> {
   private val result = CompletableFuture<ByteArray>()
   private val bytes = ByteArrayOutputStream()
   private lateinit var subscription: Flow.Subscription
@@ -176,7 +177,7 @@ private class BoundedProviderBody : HttpResponse.BodySubscriber<ByteArray> {
   }
 
   override fun onNext(item: List<ByteBuffer>) {
-    if (item.sumOf { it.remaining().toLong() } + bytes.size() > MAX_WIRE_BYTES) {
+    if (item.sumOf { it.remaining().toLong() } + bytes.size() > maxBytes) {
       result.completeExceptionally(InvalidProviderBody())
       subscription.cancel()
       return

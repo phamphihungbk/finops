@@ -4,22 +4,26 @@ Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce 
 
 ## System context
 
-This view covers the implementation through Phase 5.5. API clients use one Spring Boot deployment backed by PostgreSQL.
+This view covers the implementation through Phase 6.1. API clients use one Spring Boot deployment backed by PostgreSQL.
 
 ```mermaid
 flowchart LR
     Client["API clients"]
     Issuer["Configured JWT issuer"]
     App["FinOps Spring Boot application"]
-    DB[("PostgreSQL / financial and consumer schemas")]
+    DB[("PostgreSQL / financial, consumer, and reconciliation schemas")]
     Broker["Kafka / transfer events topic"]
     Operator["Internal recovery CLI"]
     Simulator["Separate payment simulator"]
     PaymentDiagnostics["Authorized payment diagnostics"]
+    Reconcile["Internal reconciliation CLI"]
     Client -->|HTTP API and bearer token| App
     Operator -->|Guarded replay, release, and diagnostics| DB
     Operator -->|Read-only offset diagnostics| Broker
     PaymentDiagnostics -->|Restricted recovery view| DB
+    Reconcile -->|Role-scoped capture and operator commands| DB
+    Reconcile -->|Export-only authenticated HTTP| Simulator
+    Reconcile -.->|Trusted verifier checks original pin when needed| Simulator
     App -->|Issuer metadata and verification keys| Issuer
     App -->|Financial JDBC and separate consumer JDBC| DB
     App -->|Publisher identity, when enabled| Broker
@@ -41,6 +45,7 @@ The issuer link applies to environments configured for external JWT validation. 
 | transfercompletion | Kafka consumer, quarantine, replay, receipts, and completion projection | eventdelivery |
 | eventoperator | Internal CLI orchestration and diagnostics | eventdelivery, transfercompletion |
 | payment | Immutable outbound intent, reservation lifecycle, release authority, guarded provider evidence, internal submission, settlement, reversal, and durable recovery work | account, ledger, shared |
+| reconciliation | Captures, findings, operator decisions, and guarded requeue orchestration | payment, shared |
 | shared | Exact Money and currency | None |
 
 ```mermaid
@@ -59,6 +64,8 @@ flowchart LR
     Payment --> Account
     Payment --> Ledger
     Payment --> Shared
+    Reconciliation --> Payment
+    Reconciliation --> Shared
 ```
 
 Arrows point from caller to dependency. Framework wiring in `config` sits outside this business dependency view. Module callers use public commands, queries, or versioned events. Each module controls access to its repositories. See [Modulith checks](../src/test/kotlin/com/finops/ArchitectureTest.kt).
@@ -67,7 +74,6 @@ The following directions describe planned capabilities. The [roadmap](roadmap.md
 
 | Planned capability | Intended ownership | Planned business dependencies |
 | --- | --- | --- |
-| reconciliation | Provider/internal comparisons, reports, run history | payment, ledger |
 | risk | Limits and simulated risk results | account, shared |
 | notification | Consumed event identities and simulated delivery | Event contracts through explicit named interfaces |
 | Transfer risk checks, if applied | Risk checks in transfer orchestration | risk from 6.2 |
@@ -105,6 +111,13 @@ erDiagram
         bigint provider_revision
         bigint ambiguous_attempt
     }
+    PAYMENT ||--o| PAYMENT_DISPATCH_TIMING : "stamps submission and dispatch"
+    RECONCILIATION_RUN ||--o{ RECONCILIATION_PAGE : "checkpoints captured input"
+    RECONCILIATION_RUN ||--o{ COVERAGE_GAP : "records unverifiable scope"
+    RECONCILIATION_RUN ||--o{ FINDING_TRANSITION : "supplies captured evidence"
+    RECONCILIATION_FINDING ||--o{ FINDING_TRANSITION : "retains state history"
+    OPERATOR_AUDIT ||--o| RECOVERY_RELEASE : "records accepted requeue"
+    PAYMENT_RECOVERY ||--o{ RECOVERY_RELEASE : "retains prior attempts"
     PAYMENT ||--o{ PAYMENT_RECOVERY : "has distinct outcome and reversal work"
     PAYMENT_RECOVERY {
         bigint id PK
@@ -157,7 +170,7 @@ erDiagram
     }
 ```
 
-Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. Payment links to an Account and matching currency. Its version, pinned simulator instance, allocated send attempt, evidence revision, and latest ambiguous attempt record distinct facts. A Ledger hold inherits its source, currency, and amount from the payment intent. V14 validates the committed hold pair. V16 validates the outcome, confirmation, and reciprocal sealed journal links. V17 limits recovery to one outcome and one reversal work item per payment with a unique payment-and-kind key. See [V3–V17 migrations](../src/main/resources/db/migration).
+Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. Payment links to an Account and matching currency. Its version, pinned simulator instance, allocated send attempt, evidence revision, and latest ambiguous attempt record distinct facts. A Ledger hold inherits its source, currency, and amount from the payment intent. V14 validates the committed hold pair. V16 validates the outcome, confirmation, and reciprocal sealed journal links. V17 limits recovery to one outcome and one reversal work item per payment with a unique payment-and-kind key. V18 and V19 add durable capture, findings, and operator audit. See [V3–V19 migrations](../src/main/resources/db/migration).
 
 ## Dependency introduction
 
@@ -248,3 +261,8 @@ After committed terminal evidence, a trusted caller can explicitly apply the out
 ## Phase 5.5 payment outcome recovery
 
 Payment owns the default-off recovery worker and durable work state. Submission start and verified reversal confirmation enqueue work in their own commits. The worker claims one due row per instance using PostgreSQL time and skip-locked ordering. It prefers a saved financial result or committed terminal evidence and probes only the pinned status endpoint when evidence is missing. Evidence writes take Payment then work. Apply takes Account, sorted Ledger balances, Payment, then work. The final lease check and deferred commit validation fence the atomic financial effect and work completion. Preserved uncertainty keeps the hold active. Exhaustion, pin mismatch, and evidence conflict surface in restricted diagnostics for reconciliation. [Recovery workflow](architecture-workflows.md#payment-outcome-recovery) · [ADR 0020](adr/0020-payment-outcome-recovery.md)
+
+
+## Phase 6.1 reconciliation
+
+Reconciliation imports pages from an authenticated immutable simulator export. It freezes internal Payment facts in a bounded capture and persists same-snapshot cross-window lookup results. Findings and their transitions remain separate from Payment's committed evidence. A separately authorized operator can acknowledge, escalate, or requeue a single parked item. Payment and Ledger still own evidence and financial effects. [Reconciliation workflow](architecture-workflows.md#payment-reconciliation) · [ADR 0021](adr/0021-payment-reconciliation.md)

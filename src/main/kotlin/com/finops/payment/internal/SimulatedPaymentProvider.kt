@@ -1,9 +1,12 @@
 package com.finops.payment.internal
 
+import com.finops.payment.ExportExecution
 import com.finops.payment.PaymentObservation
 import com.finops.payment.ProviderIntent
 import com.finops.payment.ProviderOutcome
 import com.finops.payment.ProviderRequestId
+import java.time.Clock
+import java.time.Instant
 
 internal sealed interface SubmissionStep {
   data class Execute(val outcome: ProviderOutcome) : SubmissionStep
@@ -14,11 +17,39 @@ internal sealed interface SubmissionStep {
 internal class SimulatedPaymentProvider(
   scripts: Map<ProviderRequestId, List<SubmissionStep>>,
   private val initialOutcome: ProviderOutcome? = null,
+  private val clock: Clock = Clock.systemUTC(),
 ) : PaymentProvider {
   private val remainingSteps = scripts.mapValues { (_, steps) -> ArrayDeque(steps) }
   private val bindings = mutableMapOf<ProviderRequestId, Binding>()
 
-  private class Binding(val intent: ProviderIntent, var snapshot: PaymentObservation.Snapshot? = null)
+  private var executionCount = 0L
+  private val historyStart = clock.instant()
+
+  private class Binding(val intent: ProviderIntent, var snapshot: PaymentObservation.Snapshot? = null) {
+    var firstExecution: Instant? = null
+    var position: Long = 0
+  }
+
+  @Synchronized
+  fun capture(limit: Int): ExecutionCapture {
+    require(executionCount <= limit) { "Snapshot record limit exceeded" }
+    val captured = clock.instant()
+    val rows = bindings.values.mapNotNull { binding ->
+      binding.snapshot?.let {
+        ExportExecution(
+          binding.position,
+          it.requestId.value,
+          checkNotNull(binding.firstExecution).toString(),
+          it.intent.beneficiaryReference,
+          it.intent.amount.minorUnits,
+          it.intent.amount.currency.code,
+          it.outcome,
+          it.revision,
+        )
+      }
+    }
+    return ExecutionCapture(captured, historyStart, rows)
+  }
 
   @Synchronized
   override fun submit(requestId: ProviderRequestId, intent: ProviderIntent): ProviderSubmission {
@@ -62,6 +93,15 @@ internal class SimulatedPaymentProvider(
     requestId: ProviderRequestId,
     binding: Binding,
     outcome: ProviderOutcome,
-  ): PaymentObservation.Snapshot =
-    PaymentObservation.Snapshot(requestId, 1, binding.intent, outcome).also { binding.snapshot = it }
+  ): PaymentObservation.Snapshot {
+    binding.firstExecution = clock.instant()
+    binding.position = ++executionCount
+    return PaymentObservation.Snapshot(requestId, 1, binding.intent, outcome).also { binding.snapshot = it }
+  }
 }
+
+internal data class ExecutionCapture(
+  val capturedAt: Instant,
+  val historyStart: Instant,
+  val rows: List<ExportExecution>,
+)

@@ -17,3 +17,5 @@ Record evidence under the current Payment row lock and live claim in a separate 
 ## Activation and diagnostics
 
 Default to disabled independently from provider HTTP and local apply. Disabled capabilities exclude work that requires them. Use a coordinated pause and drain before migrating and upgrading writers. A dedicated diagnostics role can read sanitized state and journal correlation. Recovery workers mutate through guarded functions with execute grants. Phase 6.1 owns requeue and manual resolution. [Runbook](../phases/5.5.md#activation-and-rollback)
+
+[ADR 0021](0021-payment-reconciliation.md) records the reconciliation evidence and operator boundary.

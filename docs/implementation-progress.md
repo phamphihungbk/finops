@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 5.5 ambiguous outcomes and recovery is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
+Phase 6.1 reconciliation is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -25,11 +25,24 @@ Phase 5.5 ambiguous outcomes and recovery is implementation-complete and was arc
 | [5.3 — Simulated provider integration](phases/5.3.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-3-simulated-provider-integration/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.3-simulated-provider-integration.md) available. Learner evidence pending. |
 | [5.4 — Settlement and payment reversals](phases/5.4.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-4-settlement-and-payment-reversals/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.4-payment-settlement-and-reversals.md) available. Learner evidence pending. |
 | [5.5 — Ambiguous outcomes and recovery](phases/5.5.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-5-ambiguous-outcomes-and-recovery/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.5-ambiguous-outcomes-and-recovery.md) available. Learner evidence pending. |
-| 6–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [6.1 — Reconciliation](phases/6.1.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-1-reconciliation/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.1-reconciliation.md) available. Learner evidence pending. |
+| 6.2–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 6.1 verification
+
+The [acceptance evidence](phases/6.1.md#acceptance-evidence) maps all 44 scenarios to tests. PostgreSQL 17.12 verified transaction and authorization behavior. A separate simulator JVM served authenticated snapshots and live status over HTTP where applicable. [ADR 0021](adr/0021-payment-reconciliation.md) records the approved evidence and operator boundary.
+
+| Check | Observed result |
+| --- | --- |
+| Focused suite | `./gradlew test --tests '*Reconciliation*Test' --tests '*PaymentRecovery*Test' --tests '*ArchitectureTest' detekt` passed 52 tests before implementation review and in the pre-archive rerun, with zero failures, errors, or skips. |
+| Complete build | `./gradlew clean build` passed 325 tests with zero failures, errors, or skips. The build applied Flyway through V19, regenerated jOOQ, and passed ktlint, Detekt, Modulith, compilation, and JAR assembly. |
+| Architecture and OpenSpec | All 14 Mermaid diagrams rendered, local documentation links resolved, and strict OpenSpec validation passed. The [canonical spec](../openspec/specs/payment-reconciliation/spec.md) preserves all nine requirements and 44 scenarios. |
+
+The upgrade test preserved V17 payment evidence, holds, and sealed history. Production operation requires the separate export credential and role grants. Reconciliation remains operator-triggered. [Operation and cutover](phases/6.1.md#operation-and-cutover)
 
 ## Phase 5.5 verification
 

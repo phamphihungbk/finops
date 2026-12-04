@@ -25,7 +25,7 @@ internal abstract class PaymentRecoveryFixture : SettlementFixture() {
   @BeforeEach
   fun clearRecoveryQueue() {
     // This recovery test context has its own PostgreSQL container and no background worker.
-    observer.execute("truncate finops.payment_recovery")
+    observer.execute("truncate finops.payment_recovery, finops_reconciliation.recovery_release")
   }
 
   protected fun start(

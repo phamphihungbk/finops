@@ -21,3 +21,5 @@ Keep all external calls outside financial database transactions. A provider time
 [ADR 0019](0019-payment-settlement-and-reversals.md) applies these boundaries to settlement, rejection release, and confirmed reversals.
 
 [ADR 0020](0020-payment-outcome-recovery.md) records the durable outcome and reversal recovery boundary.
+
+[ADR 0021](0021-payment-reconciliation.md) records the reconciliation evidence and operator boundary.

@@ -84,3 +84,8 @@ Confirmed success consumes the full hold and records the exact sealed debit and 
 ## Phase 5.5 payment recovery guarantees
 
 Dispatch-window expiry, `NOT_EXECUTED`, provider timeout, and reconciliation handoff leave unresolved holds active. Only matching confirmed terminal evidence can settle or release through the existing guarded operations. A valid live recovery claim is required for evidence writes, and financial apply and work completion commit atomically under the same current claim. The worker never resubmits or repins a provider operation. See [ADR 0020](adr/0020-payment-outcome-recovery.md).
+
+
+## Phase 6.1 reconciliation guarantees
+
+A reconciliation capture can explain discrepancies and coverage gaps. Only the existing verified Payment evidence paths can authorize settlement, release, or reversal. Requeue changes recovery scheduling and records its audit without changing Payment evidence, active holds, or sealed journals. See [ADR 0021](adr/0021-payment-reconciliation.md).

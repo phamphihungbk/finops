@@ -9,6 +9,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.security.MessageDigest
+import java.time.DateTimeException
 import java.util.UUID
 import java.util.concurrent.Executors
 import org.springframework.http.HttpStatus
@@ -20,7 +21,12 @@ internal class SimulatorServer(
   private val credential: String,
   private val provider: PaymentProvider,
   val instance: UUID = UUID.randomUUID(),
+  private val exports: SimulatorExports? = null,
 ) : AutoCloseable {
+  init {
+    exports?.distinctFrom(credential)
+  }
+
   private val executor = Executors.newVirtualThreadPerTaskExecutor()
   private val server = HttpServer.create(address, LISTEN_BACKLOG).apply {
     executor = this@SimulatorServer.executor
@@ -36,6 +42,8 @@ internal class SimulatorServer(
         route(exchange)
       } catch (_: IllegalArgumentException) {
         exchange.error(HttpStatus.BAD_REQUEST.value(), "INVALID_REQUEST")
+      } catch (_: DateTimeException) {
+        exchange.error(HttpStatus.BAD_REQUEST.value(), "INVALID_REQUEST")
       } catch (_: ArithmeticException) {
         exchange.error(HttpStatus.BAD_REQUEST.value(), "INVALID_REQUEST")
       } catch (_: JacksonException) {
@@ -47,6 +55,10 @@ internal class SimulatorServer(
   private fun route(exchange: HttpExchange) {
     val supplied = exchange.requestHeaders["Authorization"]?.singleOrNull().orEmpty()
     val path = exchange.requestURI.rawPath
+    if (exports != null && (path == EXPORT_PATH || path.startsWith("$EXPORT_PATH/"))) {
+      exports.handle(exchange, instance)
+      return
+    }
     val operation = "/v1/operations/"
     when {
       !MessageDigest.isEqual(supplied.toByteArray(), "Bearer $credential".toByteArray()) ->

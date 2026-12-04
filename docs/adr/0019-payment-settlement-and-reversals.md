@@ -17,3 +17,5 @@ Trusted internal apply verifies the stored evidence, checks the prior result bef
 Apply V16 with the feature disabled, roll out compatible readers, then grant and enable the new application operations. Keep known provider outcomes and their holds untouched during migration. Operational rollback disables new apply and retains compatible readers and durable financial records. [Phase 5.4 runbook](../phases/5.4.md#activation-and-rollback)
 
 [ADR 0020](0020-payment-outcome-recovery.md) records the durable outcome and reversal recovery boundary.
+
+[ADR 0021](0021-payment-reconciliation.md) records the reconciliation evidence and operator boundary.

@@ -15,6 +15,7 @@ import com.finops.outbox.internal.OutboxWorker
 import com.finops.payment.PaymentService
 import com.finops.payment.internal.PaymentTransitions
 import com.finops.payment.internal.SimulatedPaymentProvider
+import com.finops.reconciliation.internal.ReconciliationStore
 import com.finops.shared.Currency
 import com.finops.shared.Money
 import com.finops.shared.internal.MoneyJson
@@ -83,6 +84,17 @@ class ArchitectureTest {
     assertThat(payment.isExposed(SimulatedPaymentProvider::class.java)).isFalse()
     assertThat(payment.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
       .containsOnly("account", "ledger", "shared")
+    modules.verify()
+  }
+
+  @Test
+  fun `reconciliation owns private capture storage and depends on payment and shared`() {
+    val modules = ApplicationModules.of(FinOpsApplication::class.java)
+    val reconciliation = modules.getModuleByName("reconciliation").orElseThrow()
+    assertThat(reconciliation.isExposed(ReconciliationStore::class.java)).isFalse()
+    val dependencies = reconciliation.getDirectDependencies(modules).stream()
+      .map { it.targetModule.identifier.toString() }.toList()
+    assertThat(dependencies).containsOnly("payment", "shared")
     modules.verify()
   }
 }

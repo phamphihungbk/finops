@@ -282,6 +282,7 @@ flowchart TD
     Status -->|Missing or transient| Retry
     Status -->|Pin mismatch or conflict| Handoff["Record durable reconciliation handoff"]
     Evidence -->|Revision conflict| Handoff
+    Handoff -->|Authorized audited single-item requeue| Due
     Retry -->|Budget remains| Due
     Retry -->|Exhausted and unresolved| Handoff
     Claim -.->|Crash or unknown claim commit| Queue
@@ -289,4 +290,29 @@ flowchart TD
     Apply -.->|Uncertain commit response| Recheck["Recheck durable work and financial result on a later cycle"]
 ```
 
-A late reply cannot mutate Payment with an expired or replaced claim. Expiry and persisted delay both constrain takeover. Each committed claim counts, even before status starts. After an uncertain apply commit, the next cycle reads the saved effect and work state. Unresolved payments retain their hold. Operators can read the restricted diagnostics view. Phase 6.1 owns manual reconciliation operations. [Worker](../src/main/kotlin/com/finops/payment/internal/recovery/PaymentRecoveryWorker.kt) · [V17](../src/main/resources/db/migration/V17__payment_recovery.sql) · [Runbook](phases/5.5.md#activation-and-rollback)
+A late reply cannot mutate Payment with an expired or replaced claim. Expiry and persisted delay both constrain takeover. Each committed claim counts, even before status starts. After an uncertain apply commit, the next cycle reads the saved effect and work state. Unresolved payments retain their hold. Operators can read the restricted diagnostics view. The reconciliation CLI records dispositions and can requeue eligible parked work. [Worker](../src/main/kotlin/com/finops/payment/internal/recovery/PaymentRecoveryWorker.kt) · [V17](../src/main/resources/db/migration/V17__payment_recovery.sql) · [Runbook](phases/5.5.md#activation-and-rollback)
+
+
+## Payment reconciliation
+
+```mermaid
+flowchart TD
+    Start["Operator starts a run for one instance and UTC window"]
+    Start --> Manifest["Read export manifest"]
+    Manifest --> Page["Validate page and atomically commit checkpoint"]
+    Page -->|More pages| Page
+    Page -->|End of sequence| Freeze["Freeze FinOps candidate and counterpart facts"]
+    Manifest -.->|Unavailable| Gap["Record affected coverage gap"]
+    Page -.->|Unverifiable input| Gap
+    Gap --> Freeze
+    Freeze --> Keys["Persist key lookups against the same snapshot"]
+    Keys --> Compare["Compare saved inputs and coverage"]
+    Keys -.->|Snapshot lost| KeyGap["Record gaps for unchecked keys"]
+    KeyGap --> Compare
+    Compare --> Finding["Append finding transitions in evidence order"]
+    Replay["Operator replays a saved run"] --> ReplayReport["Compare frozen inputs and return the saved-run result"]
+    Finding --> Review["Authorized disposition or guarded requeue"]
+    Review -->|Requeue| Worker["Payment recovery uses its existing guards"]
+```
+
+A comparator uses exact minor amounts and separates provider evidence from the local application state. An export credential can read manifest and page routes. Export rows remain investigative evidence. The authenticated database login attributes operator commands, and a successful requeue commits with its audit and prior attempt history. [V18](../src/main/resources/db/migration/V18__payment_reconciliation.sql) · [V19](../src/main/resources/db/migration/V19__reconciliation_operator.sql) · [Phase 6.1 runbook](phases/6.1.md#operation-and-cutover)

@@ -28,9 +28,7 @@ class KafkaDeliveryProperties : InitializingBean {
     }
     require(publisher.username != consumer.username) { "Kafka publisher and consumer require separate identities" }
     require(acks == "all" && idempotence) { "Kafka publisher requires acks=all and idempotence" }
-    require(securityProtocol in setOf("SASL_SSL", "SASL_PLAINTEXT")) { "Kafka requires an authenticated SASL listener" }
-    require(saslMechanism in setOf("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512")) { "Unsupported Kafka SASL mechanism" }
-    require(bootstrapServers.split(',').all { it.isNotBlank() }) { "Kafka broker list contains a blank entry" }
+    verifyKafkaConnection(bootstrapServers, securityProtocol, saslMechanism)
     publisher.verify()
     consumer.verify()
     database.verify()
@@ -50,20 +48,34 @@ class KafkaDeliveryProperties : InitializingBean {
 
   fun consumerSettings(): Map<String, Any> = clientSettings(consumer)
 
-  private fun clientSettings(credentials: Credentials): Map<String, Any> {
-    val module = if (saslMechanism == "PLAIN") "plain.PlainLoginModule" else "scram.ScramLoginModule"
-    return mapOf(
-      CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG to bootstrapServers,
-      CommonClientConfigs.SECURITY_PROTOCOL_CONFIG to securityProtocol,
-      SaslConfigs.SASL_MECHANISM to saslMechanism,
-      SaslConfigs.SASL_JAAS_CONFIG to
-        "org.apache.kafka.common.security.$module required " +
-        "username=${credentials.username.jaasString()} password=${credentials.password.jaasString()};",
-    )
-  }
-
-  private fun String.jaasString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
+  private fun clientSettings(credentials: Credentials) =
+    authenticatedKafkaSettings(bootstrapServers, securityProtocol, saslMechanism, credentials)
 }
+
+internal fun verifyKafkaConnection(bootstrapServers: String, securityProtocol: String, saslMechanism: String) {
+  require(securityProtocol in setOf("SASL_SSL", "SASL_PLAINTEXT")) { "Kafka requires an authenticated SASL listener" }
+  require(saslMechanism in setOf("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512")) { "Unsupported Kafka SASL mechanism" }
+  require(bootstrapServers.split(',').all { it.isNotBlank() }) { "Kafka broker list contains a blank entry" }
+}
+
+internal fun authenticatedKafkaSettings(
+  bootstrapServers: String,
+  securityProtocol: String,
+  saslMechanism: String,
+  credentials: Credentials,
+): Map<String, Any> {
+  val module = if (saslMechanism == "PLAIN") "plain.PlainLoginModule" else "scram.ScramLoginModule"
+  return mapOf(
+    CommonClientConfigs.BOOTSTRAP_SERVERS_CONFIG to bootstrapServers,
+    CommonClientConfigs.SECURITY_PROTOCOL_CONFIG to securityProtocol,
+    SaslConfigs.SASL_MECHANISM to saslMechanism,
+    SaslConfigs.SASL_JAAS_CONFIG to
+      "org.apache.kafka.common.security.$module required " +
+      "username=${credentials.username.jaasString()} password=${credentials.password.jaasString()};",
+  )
+}
+
+private fun String.jaasString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 class Credentials(var username: String = "", var password: String = "") {
   internal fun verify() {

@@ -7,7 +7,13 @@ import javax.sql.DataSource
 import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.JdbcTemplate
 
-class RecoveryMetrics(source: DataSource, private val publication: Boolean) : MeterBinder {
+class RecoveryMetrics internal constructor(
+  source: DataSource,
+  private val publication: Boolean,
+  private val consumer: TransferEventConsumer,
+) : MeterBinder {
+  constructor(source: DataSource, publication: Boolean) : this(source, publication, TransferEventConsumer.COMPLETION)
+
   private val jdbc = JdbcTemplate(source)
 
   override fun bindTo(registry: MeterRegistry) {
@@ -16,12 +22,18 @@ class RecoveryMetrics(source: DataSource, private val publication: Boolean) : Me
       bind(registry, "finops.kafka.outbox.parked", "finops.outbox_backlog()", "parked")
       bind(registry, "finops.kafka.outbox.oldest.seconds", "finops.outbox_backlog()", "oldest_age_seconds")
     } else {
-      bind(registry, "finops.kafka.quarantine.unresolved", "finops_delivery.recovery_totals()", "unresolved")
-      bind(registry, "finops.kafka.quarantine.resolved", "finops_delivery.recovery_totals()", "resolved")
-      for (outcome in listOf("applied", "duplicates", "failed", "interrupted")) {
-        Gauge.builder("finops.kafka.replay.attempts", this) { it.read("finops_delivery.recovery_totals()", outcome) }
-          .tag("outcome", outcome).register(registry)
-      }
+      bindConsumer(registry)
+    }
+  }
+
+  private fun bindConsumer(registry: MeterRegistry) {
+    val prefix = if (consumer == TransferEventConsumer.COMPLETION) "finops.kafka" else "finops.kafka.notifications"
+    val totals = "${consumer.schema}.recovery_totals()"
+    bind(registry, "$prefix.quarantine.unresolved", totals, "unresolved")
+    bind(registry, "$prefix.quarantine.resolved", totals, "resolved")
+    for (outcome in listOf("applied", "duplicates", "failed", "interrupted")) {
+      Gauge.builder("$prefix.replay.attempts", this) { it.read(totals, outcome) }
+        .tag("outcome", outcome).register(registry)
     }
   }
 

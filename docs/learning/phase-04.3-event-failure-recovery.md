@@ -5,7 +5,7 @@ Learner evidence is pending.
 ## Walkthrough
 
 - [Guarded claim and release](../../src/main/resources/db/migration/V10__outbox_recovery.sql) persist two independent deadlines. A committed claim consumes one attempt even if the worker dies before sending. Kafka confirmation and PostgreSQL acknowledgment still have a crash window.
-- [Partition recovery](../../src/main/kotlin/com/finops/transfercompletion/internal/CompletionPartitionRecovery.kt) keeps retry state with the assignment. Seek preserves the failed position, pause avoids overtaking within the partition, and revocation invalidates the timer.
+- [Partition recovery](../../src/main/kotlin/com/finops/eventdelivery/PartitionRecovery.kt) keeps retry state with the assignment. Seek preserves the failed position, pause avoids overtaking within the partition, and revocation invalidates the timer.
 - [Quarantine](../../src/main/resources/db/migration/V11__consumer_quarantine.sql) makes a decision durable before a synchronous offset commit. Source identity and exact nullable bytes protect against false deduplication.
 - [Replay admission and commit](../../src/main/resources/db/migration/V12__operator_recovery.sql) use one session guard and commit the successful audit outcome with the deduplicated effect. The session that loses its guard cannot continue through a different connection.
 

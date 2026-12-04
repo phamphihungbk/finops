@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 6.2 risk assessment is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
+Phase 6.3 Notifications is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -27,11 +27,16 @@ Phase 6.2 risk assessment is implementation-complete and was archived on 2026-12
 | [5.5 — Ambiguous outcomes and recovery](phases/5.5.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-5-ambiguous-outcomes-and-recovery/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.5-ambiguous-outcomes-and-recovery.md) available. Learner evidence pending. |
 | [6.1 — Reconciliation](phases/6.1.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-1-reconciliation/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.1-reconciliation.md) available. Learner evidence pending. |
 | [6.2 — Risk assessment](phases/6.2.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-2-risk-assessment/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.2-risk-assessment.md) available. Learner evidence pending. |
-| 6.3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [6.3 — Notifications](phases/6.3.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-3-notifications/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.3-notifications.md) available. Learner evidence pending. |
+| 7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 6.3 verification
+
+The [acceptance evidence](phases/6.3.md#acceptance-evidence) maps all 38 scenarios to passing authenticated Kafka 3.9.1 and PostgreSQL 17.12 tests. The focused pre-archive rerun passed 68 tests, including all 30 Transfer Completion regression tests. The implementation clean build passed 393 tests. Both reported zero failures, errors, or skips. Strict OpenSpec validation and all 15 Mermaid renders passed. The [canonical spec](../openspec/specs/notifications/spec.md) preserves all eight requirements and 38 scenarios. [ADR 0023](adr/0023-notifications.md) records the approved consumer, PostgreSQL, and replay boundaries.
 
 ## Phase 6.2 verification
 
@@ -134,7 +139,7 @@ The authentication fault test exposed an assignment timer that could resume a la
 
 | Area | Source |
 | --- | --- |
-| Kotlin, Spring, and ordering | Review [partition assignment and retry](../src/main/kotlin/com/finops/transfercompletion/internal/CompletionPartitionRecovery.kt) and [listener offset configuration](../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionListener.kt). |
+| Kotlin, Spring, and ordering | Review [partition assignment and retry](../src/main/kotlin/com/finops/eventdelivery/PartitionRecovery.kt) and [listener offset configuration](../src/main/kotlin/com/finops/eventdelivery/TransferEventListener.kt). |
 | Transactions and concurrency | Review [V10 attempt and release operations](../src/main/resources/db/migration/V10__outbox_recovery.sql) and [V12 replay admission and result commit](../src/main/resources/db/migration/V12__operator_recovery.sql). |
 | Security and module boundaries | Review [operator grants](../scripts/grant-event-recovery-operators.sql), [consumer grants](../scripts/grant-transfer-completion-runtime.sql), and [CLI command scope](../src/main/kotlin/com/finops/eventoperator/RecoveryCli.kt). |
 | Low severity, verification limit | The [broker fixture](../src/test/kotlin/com/finops/transfercompletion/AuthenticatedKafka.kt) validates tested recovery sequences on one broker. Production TLS, replication, failover, and throughput require deployment-specific verification. |
@@ -155,7 +160,7 @@ The [acceptance evidence map](phases/4.2.md#acceptance-evidence-map) links all 1
 | --- | --- |
 | Kotlin, Spring, and transactions | Review the [wire codec](../src/main/kotlin/com/finops/eventdelivery/TransferCompletedV1.kt), [publisher lease and send boundary](../src/main/kotlin/com/finops/outbox/internal/KafkaOutboxPublisher.kt), and [consumer transaction](../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionStore.kt). |
 | Boundary and security | Review [V9](../src/main/resources/db/migration/V9__transfer_completion_consumer.sql), the [restricted grants](../scripts/grant-transfer-completion-runtime.sql), and the [Modulith checks](../src/test/kotlin/com/finops/ArchitectureTest.kt). |
-| Concurrency and failure | Review the [publisher fault schedules](../src/test/kotlin/com/finops/transfercompletion/KafkaPublisherIntegrationTest.kt), [rebalance schedules](../src/test/kotlin/com/finops/transfercompletion/KafkaOffsetsIntegrationTest.kt), and [listener commit settings](../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionListener.kt). |
+| Concurrency and failure | Review the [publisher fault schedules](../src/test/kotlin/com/finops/transfercompletion/KafkaPublisherIntegrationTest.kt), [rebalance schedules](../src/test/kotlin/com/finops/transfercompletion/KafkaOffsetsIntegrationTest.kt), and [listener commit settings](../src/main/kotlin/com/finops/eventdelivery/TransferEventListener.kt). |
 | Low severity, verification limit | The [broker fixture](../src/test/kotlin/com/finops/transfercompletion/AuthenticatedKafka.kt) validates authentication, ACLs, ordering, and offsets on one broker with synthetic data. Production TLS, replication, and failover require environment verification. |
 
 ## Phase 4.1 verification

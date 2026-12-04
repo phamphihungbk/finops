@@ -15,3 +15,5 @@ A retry delays only its assigned partition. Retry state is local to the assignme
 The CLI uses separate replay, release, and diagnostic permissions. PostgreSQL derives audit attribution from the login identity. Replay uses a per-entry session guard so a disconnected attempt cannot still commit. It reuses the consumer effect, with resolution and successful audit in the same commit, and leaves live offsets unchanged. Quarantine and replay audit have no automatic expiry. Routine diagnostics exclude raw payloads.
 
 [ADR 0021](0021-payment-reconciliation.md) records the reconciliation evidence and operator boundary.
+
+[ADR 0023](0023-notifications.md) adds an independent Notifications consumer that shares the Kotlin delivery mechanics and retains its own effect, quarantine, and replay authority.

@@ -4,14 +4,14 @@ Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce 
 
 ## System context
 
-This view covers the implementation through Phase 6.2. API clients use one Spring Boot deployment backed by PostgreSQL.
+This view covers the implementation through Phase 6.3. API clients use one Spring Boot deployment backed by PostgreSQL.
 
 ```mermaid
 flowchart LR
     Client["API clients"]
     Issuer["Configured JWT issuer"]
     App["FinOps Spring Boot application"]
-    DB[("PostgreSQL / financial, consumer, reconciliation, and risk schemas")]
+    DB[("PostgreSQL / financial, consumer, notification, reconciliation, and risk schemas")]
     Broker["Kafka / transfer events topic"]
     Operator["Internal recovery CLI"]
     Simulator["Separate payment simulator"]
@@ -27,15 +27,16 @@ flowchart LR
     Reconcile -->|Export-only authenticated HTTP| Simulator
     Reconcile -.->|Trusted verifier checks original pin when needed| Simulator
     App -->|Issuer metadata and verification keys| Issuer
-    App -->|Financial JDBC and separate consumer JDBC| DB
+    App -->|Financial JDBC and two restricted consumer pools| DB
     App -->|Publisher identity, when enabled| Broker
-    Broker -->|Consumer identity reads events, when enabled| App
+    Broker -->|Transfer Completion group and identity| App
+    Broker -->|Independent Notifications group and identity| App
     App -->|Authenticated provider HTTP, when enabled| Simulator
     App -->|Authenticated decision HTTP outside JDBC| RiskSimulator
     RiskAdmin -->|Separate guarded roles| DB
 ```
 
-The issuer link applies to environments configured for external JWT validation. Local and test profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. Kafka delivery is default-off. When enabled, separate Kafka identities publish and consume, and a restricted database login can directly access only the receipt and projection tables and uses guarded quarantine operations. See [Spring configuration](../src/main/resources/application.yml), [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt), and the [Kafka runbook](kafka-runbook.md).
+The issuer link applies to environments configured for external JWT validation. Local and test profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. Kafka delivery and Notifications each default to off. Their consumers use separate Kafka identities and restricted PostgreSQL pools. Notifications uses guarded operations for all runtime writes. See [Spring configuration](../src/main/resources/application.yml), [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt), and the [Kafka runbook](kafka-runbook.md).
 
 ## Module ownership and allowed directions
 
@@ -45,9 +46,10 @@ The issuer link applies to environments configured for external JWT validation. 
 | ledger | Ledger accounts, journal, postings, booked balance projections, holds, and payment posting operations | account, shared |
 | transfer | Transfer and reversal records, history, orchestration, idempotency | account, ledger, outbox, risk, shared |
 | outbox | Durable completion events, leases, retries, parking and release, Kafka publication | eventdelivery |
-| eventdelivery | Versioned wire codec, delivery settings, and recovery metrics binding | None |
+| eventdelivery | Versioned wire codec, shared listener and partition recovery, and delivery metrics | None |
 | transfercompletion | Kafka consumer, quarantine, replay, receipts, and completion projection | eventdelivery |
-| eventoperator | Internal CLI orchestration and diagnostics | eventdelivery, transfercompletion |
+| notification | Immutable simulated notifications, receipts, quarantine, and replay | eventdelivery |
+| eventoperator | Internal CLI orchestration and diagnostics | eventdelivery, notification, transfercompletion |
 | payment | Immutable outbound intent, reservation lifecycle, release authority, guarded provider evidence, internal submission, settlement, reversal, and durable recovery work | account, ledger, risk, shared |
 | reconciliation | Captures, findings, operator decisions, and guarded requeue orchestration | payment, shared |
 | risk | Approval verification, policy, daily usage, and immutable charges | shared |
@@ -67,6 +69,8 @@ flowchart LR
     TransferCompletion --> EventDelivery
     EventOperator --> EventDelivery
     EventOperator --> TransferCompletion
+    EventOperator --> Notification
+    Notification --> EventDelivery
     Payment --> Account
     Payment --> Ledger
     Payment --> Risk
@@ -78,17 +82,11 @@ flowchart LR
 
 Arrows point from caller to dependency. Framework wiring in `config` sits outside this business dependency view. Module callers use public commands, queries, or versioned events. Each module controls access to its repositories. See [Modulith checks](../src/test/kotlin/com/finops/ArchitectureTest.kt).
 
-The following directions describe planned capabilities. The [roadmap](roadmap.md) defines their delivery phases.
-
-| Planned capability | Intended ownership | Planned business dependencies |
-| --- | --- | --- |
-| notification | Consumed event identities and simulated delivery | Event contracts through explicit named interfaces |
-
 ## Write and recovery paths
 
 - Transfers lock Accounts and balance projections in a deterministic order. The transfer, replay binding, sealed journal, postings, balance changes, and completion event commit together. Recoverable database aborts retry after rollback and JDBC cleanup.
 - Transfers and reversals own programmatic transaction boundaries. Funding uses an intercepted Spring transaction. jOOQ participates through the transaction-bound connection. Rejections either occur before financial mutations or roll back the attempt.
-- Claim and acknowledgment each own a short, committed transaction. When enabled, Kafka publication runs between them. An unpublished event can be reclaimed with the same event ID and a fresh token after both lease expiry and its retry deadline. The Kafka consumer commits its effect or matching durable quarantine before its offset.
+- Claim and acknowledgment each own a short, committed transaction. When enabled, Kafka publication runs between them. An unpublished event can be reclaimed with the same event ID and a fresh token after both lease expiry and its retry deadline. Each Kafka consumer commits its own effect or matching durable quarantine before its own offset.
 - PostgreSQL stores the authoritative journal and its booked balance projection. Privileged maintenance can verify or rebuild projections from sealed postings.
 - Payment creation checks owned currency and creates a version-zero intent. Guarded evidence updates compare the provider snapshot to the immutable intent under a Payment row lock. Reserve and cancel coordinate Account, Ledger balance, and Payment locks before changing the hold. New journal debits must leave booked funds covering the remaining active holds.
 
@@ -193,9 +191,21 @@ erDiagram
         uuid event_id UK
         timestamptz occurred_at
     }
+    NOTIFICATION_RECEIPT ||..|| NOTIFICATION : "commits together through guard"
+    NOTIFICATION_QUARANTINE ||--o{ NOTIFICATION_REPLAY_AUDIT : "records attempts"
+    NOTIFICATION_RECEIPT {
+        text consumer_name PK
+        uuid event_id PK
+    }
+    NOTIFICATION {
+        uuid event_id PK
+        uuid transfer_id UK
+        timestamptz occurred_at
+        timestamptz recorded_at
+    }
 ```
 
-Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. Payment links to an Account and matching currency. Its version, pinned simulator instance, allocated send attempt, evidence revision, and latest ambiguous attempt record distinct facts. A Ledger hold inherits its source, currency, and amount from the payment intent. V14 validates the committed hold pair. V16 validates the outcome, confirmation, and reciprocal sealed journal links. V17 limits recovery to one outcome and one reversal work item per payment with a unique payment-and-kind key. V18 and V19 add durable capture, findings, and operator audit. V20 uses deferred checks for the dashed Transfer and Ledger hold charge links. Each retained admission marker binds a charge to the transaction that first inserts the financial operation. The counter aggregates the immutable charges for its customer, currency, and UTC date. See [V3–V20 migrations](../src/main/resources/db/migration).
+Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. Payment links to an Account and matching currency. Its version, pinned simulator instance, allocated send attempt, evidence revision, and latest ambiguous attempt record distinct facts. A Ledger hold inherits its source, currency, and amount from the payment intent. V14 validates the committed hold pair. V16 validates the outcome, confirmation, and reciprocal sealed journal links. V17 limits recovery to one outcome and one reversal work item per payment with a unique payment-and-kind key. V18 and V19 add durable capture, findings, and operator audit. V20 uses deferred checks for the dashed Transfer and Ledger hold charge links. Each retained admission marker binds a charge to the transaction that first inserts the financial operation. The counter aggregates the immutable charges for its customer, currency, and UTC date. V21 gives Notifications its own receipt, effect, quarantine, and replay audit. The dashed receipt relationship describes the guarded atomic commit. See [V3–V21 migrations](../src/main/resources/db/migration).
 
 ## Dependency introduction
 
@@ -296,3 +306,8 @@ Reconciliation imports pages from an authenticated immutable simulator export. I
 ## Phase 6.2 risk assessment
 
 Transfer and Payment share one policy per currency and a gross daily budget per initiating customer and currency. The simulator signs an approval with a key shared only with the restricted PostgreSQL verifier. The application authenticates to the simulator over HTTP and passes the decision into the guarded write. PostgreSQL recomputes the fingerprint from the actual financial record and verifies the HMAC before charging. Financial locks precede the customer/currency budget lock. PostgreSQL samples admission time after taking the budget lock. The evidence needed to audit a charge survives policy changes, key rotation, cancellation, and reversals. See the [design decision](adr/0022-risk-assessment.md), [workflow](architecture-workflows.md#shared-risk-admission), and [operations and cutover runbook](phases/6.2.md#operations-and-cutover).
+
+
+## Phase 6.3 notifications
+
+Notifications and Transfer Completion read the existing transfer topic in independent groups. Both use the shared Kotlin listener and strict completion codec. PostgreSQL commits each simulated notification with its durable receipt, and Kafka advances only after the effect or matching quarantine commits. Notifications uses no recipient or financial lookup. Its replay authority, raw quarantine, and offsets remain independent, and its activation can change while transfers and existing delivery continue. See [ADR 0023](adr/0023-notifications.md) and the [Kafka runbook](kafka-runbook.md#phase-63-notifications).

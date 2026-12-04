@@ -132,29 +132,35 @@ sequenceDiagram
     participant P as Outbox publisher
     participant O as Financial PostgreSQL connection
     participant K as Authenticated Kafka topic
-    participant C as Completion consumer
-    participant D as Restricted PostgreSQL connection
+    participant C as Transfer Completion group
+    participant D as Transfer Completion PostgreSQL
+    participant N as Notifications group
+    participant S as Notifications PostgreSQL
     P->>O: Claim one event and commit
     P->>K: Send v1 event keyed by transferId
-    par Publisher observes broker acceptance
+    par Broker accepts publication
         K-->>P: Confirm broker acceptance
         P->>O: Guarded acknowledgment and commit
-    and Consumer processes the appended record
+    and Transfer Completion group
         K->>C: Deliver in partition log order
-        C->>C: Check quarantine and validate original bytes
+        C->>D: Commit projection and receipt or matching quarantine
+        C->>K: Commit completion group offset
+    and Notifications group
+        K->>N: Deliver same record independently
+        N->>N: Check quarantine and validate original bytes
         alt Processing succeeds
-            C->>D: Commit receipt and projection or confirm duplicate
-            C->>K: Commit record offset
+            N->>S: Commit notification and receipt or verify exact duplicate
+            N->>K: Commit Notifications offset
         else Permanent record failure
-            C->>D: Commit quarantine or verify existing matching entry
-            C->>K: Commit record offset
-        else Dependency failure or evidence mismatch
-            C->>C: Hold affected partition and continue polling healthy partitions
+            N->>S: Commit or verify matching quarantine
+            N->>K: Commit Notifications offset
+        else Dependency failure, offset gap, or mismatched bytes
+            N->>N: Block affected partition
         end
     end
 ```
 
-A send failure or an uncertain result leaves the event recoverable after lease expiry and its retry deadline. A dependency failure or offset gap preserves the failed offset and holds the affected partition. Kafka authenticates the publisher and consumer separately and restricts who can write. The consumer uses only the validated record to derive its effect. The outbox and trusted publisher establish financial commit provenance. See [ADR 0014](adr/0014-kafka-transfer-event-delivery.md).
+A send failure or an uncertain result leaves the event recoverable after lease expiry and its retry deadline. A dependency failure or offset gap preserves the failed offset and holds the affected partition. Kafka authenticates the publisher and both consumers separately and restricts who can write. Each consumer uses only the validated record to derive its effect. The outbox and trusted publisher establish financial commit provenance. See [ADR 0014](adr/0014-kafka-transfer-event-delivery.md).
 
 
 ### Controlled replay and release
@@ -162,15 +168,19 @@ A send failure or an uncertain result leaves the event recoverable after lease e
 ```mermaid
 sequenceDiagram
     participant O as Authenticated operator CLI
-    participant Q as Consumer PostgreSQL recovery operations
-    participant P as Outbox PostgreSQL recovery operations
-    alt Replay permission
+    participant Q as Transfer Completion PostgreSQL recovery
+    participant N as Notifications PostgreSQL recovery
+    participant P as Outbox PostgreSQL recovery
+    alt Transfer Completion replay permission
         O->>Q: Start one attempt with audited reason
         Q-->>O: Original record under session ownership
         O->>Q: Apply the validated effect and resolve in one commit
+    else Notifications replay permission
+        O->>N: Start one attempt in its own quarantine
+        N-->>O: Original record under session ownership
+        O->>N: Apply or deduplicate and commit resolution and audit
     else Release permission
         O->>P: Release one parked event with audited reason
-        P-->>O: Event eligible under existing deadlines
     end
 ```
 

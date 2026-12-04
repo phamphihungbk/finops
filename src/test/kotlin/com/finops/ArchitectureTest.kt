@@ -10,6 +10,8 @@ import com.finops.ledger.LedgerTransfers
 import com.finops.ledger.internal.AccountBalanceController
 import com.finops.ledger.internal.LedgerBalanceQuery
 import com.finops.ledger.internal.PostgresLedgerRepository
+import com.finops.notification.NotificationReplay
+import com.finops.notification.internal.NotificationStore
 import com.finops.outbox.OutboxAppender
 import com.finops.outbox.internal.OutboxWorker
 import com.finops.payment.PaymentService
@@ -70,6 +72,21 @@ class ArchitectureTest {
     val completion = modules.getModuleByName("transfercompletion").orElseThrow()
     assertThat(
       completion.getDirectDependencies(modules).stream().map {
+        it.targetModule.identifier.toString()
+      }.toList(),
+    )
+      .containsOnly("eventdelivery")
+    modules.verify()
+  }
+
+  @Test
+  fun `Notifications owns its private store and depends only on event delivery`() {
+    val modules = ApplicationModules.of(FinOpsApplication::class.java)
+    val notification = modules.getModuleByName("notification").orElseThrow()
+    assertThat(notification.isExposed(NotificationReplay::class.java)).isTrue()
+    assertThat(notification.isExposed(NotificationStore::class.java)).isFalse()
+    assertThat(
+      notification.getDirectDependencies(modules).stream().map {
         it.targetModule.identifier.toString()
       }.toList(),
     )

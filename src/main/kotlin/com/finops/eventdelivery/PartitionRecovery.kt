@@ -1,6 +1,5 @@
-package com.finops.transfercompletion.internal
+package com.finops.eventdelivery
 
-import com.finops.eventdelivery.RecoveryTiming
 import java.sql.SQLException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -22,10 +21,11 @@ private const val TRANSIENT_PROBE_STAGE = 3
 
 internal class AssignmentBackoff : IllegalStateException("Kafka partition startup delay has not elapsed")
 
-internal class CompletionPartitionRecovery(private val timing: RecoveryTiming) : ConsumerAwareRebalanceListener {
+internal class PartitionRecovery(private val timing: RecoveryTiming, private val consumerName: String) :
+  ConsumerAwareRebalanceListener {
   private val log = LoggerFactory.getLogger(javaClass)
   private val timers = ScheduledThreadPoolExecutor(1) { work ->
-    Thread(work, "transfer-completion-retry").apply { isDaemon = true }
+    Thread(work, "$consumerName-retry").apply { isDaemon = true }
   }.apply { removeOnCancelPolicy = true }
   private val assignments = mutableMapOf<TopicPartition, Assignment>()
   lateinit var container: MessageListenerContainer
@@ -57,7 +57,7 @@ internal class CompletionPartitionRecovery(private val timing: RecoveryTiming) :
   @Synchronized
   fun block(partition: TopicPartition, retry: Boolean, offset: Long?, reason: String) {
     val assigned = assignments[partition] ?: return
-    if (!assigned.waiting) log.warn("Completion partition {} blocked at {} ({})", partition, offset, reason)
+    if (!assigned.waiting) log.warn("{} partition {} blocked at {} ({})", consumerName, partition, offset, reason)
     assigned.waiting = true
     container.pausePartition(partition)
     assigned.timer?.cancel(false)
@@ -128,7 +128,7 @@ internal class CompletionPartitionRecovery(private val timing: RecoveryTiming) :
   }
 }
 
-internal class CompletionPartitionErrors(private val recovery: CompletionPartitionRecovery) : CommonErrorHandler {
+internal class PartitionErrors(private val recovery: PartitionRecovery) : CommonErrorHandler {
   override fun seeksAfterHandling() = true
 
   override fun isAckAfterHandle() = false

@@ -74,3 +74,20 @@ Offset inspection uses `FINOPS_BROKERS`, `FINOPS_TRANSFER_TOPIC`, `FINOPS_COMPLE
 Actuator's `finops.kafka.outbox.*` meters distinguish pending and parked events and show the oldest unpublished age in seconds. `finops.kafka.consumer.blocked.partitions` reports this instance's consumer assignment. Quarantine and replay metrics come from durable PostgreSQL state. Deployment tooling controls metrics exposure and dashboard and alert configuration. Routine diagnostic output excludes quarantine key and value bytes.
 
 For deployments collecting Actuator through JMX, enable `SPRING_JMX_ENABLED=true` and set `MANAGEMENT_ENDPOINTS_JMX_EXPOSURE_INCLUDE=metrics` in the secured monitoring environment. The default HTTP API exposes only health and provides no recovery commands.
+
+## Phase 6.3 Notifications
+
+Apply V21 with Notifications disabled and the existing publisher and Transfer Completion running. Use [the Notifications grants](../scripts/grant-notifications.sql) with separate `runtime_role`, `replay_role`, and `diagnostic_role` values. Assign operator permissions to authenticated logins. The Notifications runtime receives guarded execution privileges and uses an independent JDBC pool. Provision its Kafka principal with Topic Read, Group Read scoped to its own group, and metadata access needed to identify the cluster and topic. Keep topic write permission with the existing publisher.
+
+Enable `finops.notifications.enabled=true` only after grants and ACLs are in place. Set `finops.notifications.bootstrap-servers`, `.topic`, `.group-id`, `.consumer.username`, `.consumer.password`, `.database.url`, `.database.username`, and `.database.password` explicitly. Supply credentials from the environment. The topic is the existing provisioned transfer topic. The group is distinct from Transfer Completion. `.security-protocol` and `.sasl-mechanism` default to SASL over TLS with SCRAM-SHA-256. `.retry.first-millis`, `.retry.second-millis`, and `.retry.probe-millis` use the existing consumer defaults of 1000, 2000, and 30000 and apply jitter. `.timing.max-block-millis`, `.timing.delivery-millis`, and `.timing.shutdown-millis` control metadata, offset, and shutdown waits.
+
+Keep a transfer-serving instance and the publisher online when restarting instances to apply Notifications flags. On initial assignment missing positions start at the earliest retained offset. On rollback set `finops.notifications.enabled=false` and preserve the group and PostgreSQL state. Restart with the same group to resume valid positions. Transfers and existing outbox publication continue. A known offset gap blocks the affected partition and requires the separate audited broker-admin procedure.
+
+Use the existing operator database environment variables with the appropriate Notifications login.
+
+- `java -jar build/libs/finops.jar event-recovery replay-notification 42 'verified correction'`
+- `java -jar build/libs/finops.jar event-recovery inspect notification-quarantine`
+- `java -jar build/libs/finops.jar event-recovery inspect notification-replays`
+- `java -jar build/libs/finops.jar event-recovery inspect notification-offsets`
+
+Notifications offset inspection uses `FINOPS_NOTIFICATION_BROKERS`, `FINOPS_NOTIFICATION_TOPIC`, and `FINOPS_NOTIFICATION_GROUP`, plus the existing diagnostic Kafka credentials and SASL settings. `finops.kafka.notifications.*` metrics cover local blocked partitions and durable quarantine and replay totals. Routine output excludes raw records. Kafka retention is environment-managed. PostgreSQL retains notification rows, receipts, quarantine originals, and replay audits.

@@ -1,9 +1,9 @@
 package com.finops.transfercompletion
 
 import com.finops.eventdelivery.KafkaDeliveryProperties
-import com.finops.transfercompletion.internal.CompletionQuarantine
 import com.finops.transfercompletion.internal.KafkaSource
 import com.finops.transfercompletion.internal.completionListener
+import com.finops.transfercompletion.internal.completionQuarantine
 import java.sql.SQLException
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -32,7 +32,7 @@ internal class KafkaQuarantineIdentityIntegrationTest : KafkaDeliveryFixture() {
     assertThat(source.clusterId).isEqualTo(otherSource.clusterId)
     assertThat(source.topicId).isNotEqualTo(otherSource.topicId)
     val db = settings.database
-    val quarantine = CompletionQuarantine(DriverManagerDataSource(db.url, db.username, db.password))
+    val quarantine = completionQuarantine(DriverManagerDataSource(db.url, db.username, db.password))
     val simultaneous = CyclicBarrier(2)
     Executors.newFixedThreadPool(2).use { pool ->
       val writers = List(2) {

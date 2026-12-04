@@ -7,7 +7,7 @@
 - [Publisher](../../src/main/kotlin/com/finops/outbox/internal/KafkaOutboxPublisher.kt) sends between two PostgreSQL worker transactions. Producer idempotence handles producer retransmission. An outbox reclaim has a different lease token and may append the same event again.
 - [Event codec](../../src/main/kotlin/com/finops/eventdelivery/TransferCompletedV1.kt) treats the transfer UUID as a routing key, the event UUID as logical identity, and the occurrence instant as typed data. An exact duplicate survives JSON formatting differences. An identity conflict fails processing.
 - [Consumer store](../../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionStore.kt) owns receipt and projection persistence under a separate JDBC transaction manager. Its database permissions establish an independent boundary even though both paths use one PostgreSQL database.
-- [Listener configuration](../../src/main/kotlin/com/finops/transfercompletion/internal/TransferCompletionListener.kt) separates initial seek, transactional processing, and synchronous offset commit. A rebalance after database commit can cause redelivery before the offset advances.
+- [Listener configuration](../../src/main/kotlin/com/finops/eventdelivery/TransferEventListener.kt) separates initial seek, transactional processing, and synchronous offset commit. A rebalance after database commit can cause redelivery before the offset advances.
 
 ## Exercises
 

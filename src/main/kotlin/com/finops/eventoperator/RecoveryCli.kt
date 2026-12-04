@@ -2,6 +2,7 @@ package com.finops.eventoperator
 
 import com.finops.eventdelivery.Credentials
 import com.finops.eventdelivery.KafkaDeliveryProperties
+import com.finops.notification.NotificationReplay
 import com.finops.transfercompletion.CompletionReplay
 import java.sql.Connection
 import java.sql.DriverManager
@@ -19,28 +20,36 @@ private const val MUTATION_ARGUMENTS = 3
 
 fun runRecoveryCli(args: List<String>, environment: Map<String, String> = System.getenv()) {
   when (args.firstOrNull()) {
-    "replay", "release" -> {
+    "replay", "replay-notification", "release" -> {
       require(args.size == MUTATION_ARGUMENTS && args[2].isNotBlank()) { "Specify one target and an audit reason" }
-      operatorConnection(environment).use { connection ->
-        if (args.first() == "replay") {
-          println(CompletionReplay(connection).replay(args[1].toLong(), args[2]))
-        } else {
-          val released = jdbc(connection).queryForObject(
-            "select finops.release_outbox_event(?, ?)",
-            Boolean::class.java,
-            UUID.fromString(args[1]),
-            args[2],
-          )
-          println(if (released == true) "RELEASED" else "NOT_PARKED")
-        }
-      }
+      operatorConnection(environment).use { connection -> runMutation(connection, args) }
     }
+
     "inspect" -> {
       require(args.size == 2)
       inspect(args[1], environment)
     }
-    else -> error("Use replay <id> <reason>, release <uuid> <reason>, or inspect <view>")
+    else -> error("Use replay, replay-notification, release, or inspect")
   }
+}
+
+private fun runMutation(connection: Connection, args: List<String>) {
+  val target = args[1]
+  val reason = args[2]
+  val result = when (args[0]) {
+    "replay" -> CompletionReplay(connection).replay(target.toLong(), reason)
+    "replay-notification" -> NotificationReplay(connection).replay(target.toLong(), reason)
+    else -> {
+      val released = jdbc(connection).queryForObject(
+        "select finops.release_outbox_event(?, ?)",
+        Boolean::class.java,
+        UUID.fromString(target),
+        reason,
+      )
+      if (released == true) "RELEASED" else "NOT_PARKED"
+    }
+  }
+  println(result)
 }
 
 private fun operatorConnection(environment: Map<String, String>): Connection = DriverManager.getConnection(
@@ -57,25 +66,29 @@ private fun operatorConnection(environment: Map<String, String>): Connection = D
 private fun jdbc(connection: Connection) = JdbcTemplate(SingleConnectionDataSource(connection, true))
 
 private fun inspect(view: String, environment: Map<String, String>) {
-  if (view == "offsets") {
-    inspectOffsets(environment)
+  if (view == "offsets" || view == "notification-offsets") {
+    inspectOffsets(environment, notifications = view == "notification-offsets")
     return
   }
   val query = when (view) {
     "outbox" -> "select * from finops.outbox_recovery_status where published_at is null order by recorded_at limit 100"
     "quarantine" -> "select * from finops_delivery.quarantine_status order by quarantine_id desc limit 100"
     "replays" -> "select * from finops_delivery.replay_audit order by started_at desc limit 100"
+    "notification-quarantine" ->
+      "select * from finops_notifications.quarantine_status order by quarantine_id desc limit 100"
+    "notification-replays" ->
+      "select * from finops_notifications.replay_status order by started_at desc limit 100"
     "releases" -> "select * from finops.outbox_release_audit order by released_at desc limit 100"
     else -> error("Unknown diagnostic view")
   }
   operatorConnection(environment).use { connection -> jdbc(connection).queryForList(query).forEach(::println) }
 }
 
-private fun inspectOffsets(environment: Map<String, String>) {
+private fun inspectOffsets(environment: Map<String, String>, notifications: Boolean) {
   val settings = KafkaDeliveryProperties().apply {
-    bootstrapServers = environment.required("FINOPS_BROKERS")
-    topic = environment.required("FINOPS_TRANSFER_TOPIC")
-    groupId = environment.required("FINOPS_COMPLETION_GROUP")
+    bootstrapServers = environment.required(if (notifications) "FINOPS_NOTIFICATION_BROKERS" else "FINOPS_BROKERS")
+    topic = environment.required(if (notifications) "FINOPS_NOTIFICATION_TOPIC" else "FINOPS_TRANSFER_TOPIC")
+    groupId = environment.required(if (notifications) "FINOPS_NOTIFICATION_GROUP" else "FINOPS_COMPLETION_GROUP")
     securityProtocol = environment["FINOPS_DIAGNOSTIC_SECURITY_PROTOCOL"] ?: securityProtocol
     saslMechanism = environment["FINOPS_DIAGNOSTIC_SASL_MECHANISM"] ?: saslMechanism
     consumer = Credentials(

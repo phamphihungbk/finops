@@ -10,10 +10,7 @@ import org.springframework.jdbc.support.JdbcTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
 
-internal class CompletionConflict(val failureCode: String) :
-  IllegalStateException("Conflicting completion event identity")
-
-internal const val COMPLETION_CONSUMER_NAME = "transfer-completion"
+internal typealias CompletionConflict = com.finops.eventdelivery.CompletionConflict
 
 internal class TransferCompletionStore(dataSource: DataSource) {
   private val jdbc = JdbcTemplate(dataSource)

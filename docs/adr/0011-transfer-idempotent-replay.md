@@ -21,3 +21,7 @@ A separate replay table adds another write and relationship. Keeping the record 
 Both MVC and Security use `finops.transfers.enabled`. The test profile sets it to true. Other profiles default to denied and require explicit opt-in after acceptance checks. Customer scope, ownership checks, and existing issuer configuration are still required. No replay data is returned by transfer history.
 
 The policy has no TTL and stores one response snapshot per committed transfer. It supports authorized internal transfer creation only. See the [API contract](../api/transfers.openapi.yml) and [verification record](../implementation-progress.md#phase-36-verification).
+
+## Related decision
+
+[ADR 0022](0022-risk-assessment.md) records how shared risk admission extends first authorization for transfers and payment reservations.

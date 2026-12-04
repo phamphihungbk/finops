@@ -19,3 +19,7 @@ Apply V16 with the feature disabled, roll out compatible readers, then grant and
 [ADR 0020](0020-payment-outcome-recovery.md) records the durable outcome and reversal recovery boundary.
 
 [ADR 0021](0021-payment-reconciliation.md) records the reconciliation evidence and operator boundary.
+
+## Related decision
+
+[ADR 0022](0022-risk-assessment.md) records how shared risk admission extends first authorization for transfers and payment reservations.

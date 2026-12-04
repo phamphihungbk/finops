@@ -2,7 +2,6 @@ package com.finops.transfer
 
 import com.finops.account.AccountEligibility
 import com.finops.account.AccountId
-import com.finops.account.AccountOwnership
 import com.finops.account.CustomerId
 import com.finops.ledger.LedgerTransfers
 import com.finops.outbox.OutboxAppender
@@ -24,9 +23,16 @@ class TransferServiceTest {
     val ledger = mock(LedgerTransfers::class.java)
     val transfers = mock(PostgresTransferRepository::class.java)
     val manager = mock(PlatformTransactionManager::class.java)
-    val ownership = mock(AccountOwnership::class.java)
     val outbox = mock(OutboxAppender::class.java)
-    val service = TransferService(accounts, ledger, transfers, manager, ownership, outbox)
+    val service =
+      TransferService(
+        accounts,
+        ledger,
+        transfers,
+        manager,
+        outbox,
+        mock(com.finops.risk.RiskAdmission::class.java),
+      )
     val actor = CustomerId(UUID.randomUUID())
     val source = AccountId(UUID.randomUUID())
     val destination = AccountId(UUID.randomUUID())
@@ -38,6 +44,6 @@ class TransferServiceTest {
     assertThat(
       service.execute(actor, request.copy(destination = source), UUID.randomUUID()),
     ).isEqualTo(Rejection.SAME_ACCOUNT)
-    verifyNoInteractions(accounts, ledger, transfers, manager, ownership, outbox)
+    verifyNoInteractions(accounts, ledger, transfers, manager, outbox)
   }
 }

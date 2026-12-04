@@ -22,20 +22,29 @@ sealed interface ReservationResult {
     ILLEGAL_TRANSITION,
     STALE_VERSION,
     INSUFFICIENT_FUNDS,
+    LIMIT_EXCEEDED,
+    RISK_DENIED,
+    RISK_UNAVAILABLE,
   }
 }
 
 @Service
 class LedgerReservations internal constructor(private val jdbc: JdbcTemplate) {
   @Transactional(propagation = Propagation.MANDATORY)
-  fun reserve(actor: CustomerId, id: UUID, expectedVersion: Long): ReservationResult =
-    change(actor, id, expectedVersion, "RESERVE")
+  fun reserve(actor: CustomerId, id: UUID, expectedVersion: Long, authorize: () -> Unit = {}): ReservationResult =
+    change(actor, id, expectedVersion, "RESERVE", authorize)
 
   @Transactional(propagation = Propagation.MANDATORY)
   fun cancel(actor: CustomerId, id: UUID, expectedVersion: Long): ReservationResult =
     change(actor, id, expectedVersion, "CANCEL")
 
-  private fun change(actor: CustomerId, id: UUID, version: Long, operation: String): ReservationResult {
+  private fun change(
+    actor: CustomerId,
+    id: UUID,
+    version: Long,
+    operation: String,
+    authorize: () -> Unit = {},
+  ): ReservationResult {
     val result = checkNotNull(
       jdbc.queryForObject(
         "select finops.change_balance_reservation(?, ?, ?, ?)",
@@ -46,6 +55,7 @@ class LedgerReservations internal constructor(private val jdbc: JdbcTemplate) {
         operation,
       ),
     )
+    if (result == "RESERVED") authorize()
     return when (result) {
       "RESERVED", "ALREADY_RESERVED" -> ReservationResult.Reserved(hold(id))
       "CANCELLED", "ALREADY_CANCELLED" -> ReservationResult.Cancelled(hold(id))

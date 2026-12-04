@@ -1,11 +1,11 @@
 package com.finops.payment
 
-import com.finops.payment.internal.provider.BoundedProviderBody
 import com.finops.payment.internal.provider.EXPORT_PATH
 import com.finops.payment.internal.provider.INSTANCE_HEADER
 import com.finops.payment.internal.provider.ProviderSettings
 import com.finops.payment.internal.provider.SimulatorHttpClient
 import com.finops.payment.internal.provider.SimulatorReply
+import com.finops.shared.BoundedHttpBody
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -46,7 +46,7 @@ internal class PaymentExportClient(
   private fun <T> fetch(instance: UUID, path: String, type: Class<T>, maxBytes: Int): T {
     val request = HttpRequest.newBuilder(base.resolve(path)).header("Authorization", "Bearer $credential")
       .header(INSTANCE_HEADER, instance.toString()).timeout(limits.timeout).GET().build()
-    val pending = client.sendAsync(request) { BoundedProviderBody(maxBytes) }
+    val pending = client.sendAsync(request) { BoundedHttpBody(maxBytes) }
     val response = try {
       pending.get(limits.timeout.toNanos(), TimeUnit.NANOSECONDS)
     } finally {

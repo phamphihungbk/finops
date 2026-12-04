@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 6.1 reconciliation is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
+Phase 6.2 risk assessment is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -26,11 +26,16 @@ Phase 6.1 reconciliation is implementation-complete and was archived on 2026-12-
 | [5.4 — Settlement and payment reversals](phases/5.4.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-4-settlement-and-payment-reversals/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.4-payment-settlement-and-reversals.md) available. Learner evidence pending. |
 | [5.5 — Ambiguous outcomes and recovery](phases/5.5.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-5-ambiguous-outcomes-and-recovery/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.5-ambiguous-outcomes-and-recovery.md) available. Learner evidence pending. |
 | [6.1 — Reconciliation](phases/6.1.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-1-reconciliation/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.1-reconciliation.md) available. Learner evidence pending. |
-| 6.2–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [6.2 — Risk assessment](phases/6.2.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-2-risk-assessment/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.2-risk-assessment.md) available. Learner evidence pending. |
+| 6.3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 6.2 verification
+
+The [acceptance evidence](phases/6.2.md#acceptance-evidence) maps all 46 scenarios to passing PostgreSQL 17.12 tests and a separate authenticated risk simulator JVM over HTTP. The full build passed 360 tests and the focused pre-archive rerun passed 39 tests, both with zero failures, errors, or skips. Detekt, strict OpenSpec validation, and all 15 Mermaid renders passed. The [canonical spec](../openspec/specs/risk-assessment/spec.md) preserves all nine requirements and 46 scenarios. [ADR 0022](adr/0022-risk-assessment.md) records the approved budget, approval, and cutover boundary.
 
 ## Phase 6.1 verification
 

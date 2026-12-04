@@ -21,3 +21,7 @@ Up to three attempts reuse the original actor, command, and business reference. 
 ## Phase 3.6 follow-up
 
 [ADR 0011](0011-transfer-idempotent-replay.md) adds client replay, separate request-key conflicts, and explicit route activation. The rollback boundary and retry budget still apply.
+
+## Related decision
+
+[ADR 0022](0022-risk-assessment.md) records how shared risk admission extends first authorization for transfers and payment reservations.

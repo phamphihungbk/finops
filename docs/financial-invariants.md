@@ -89,3 +89,7 @@ Dispatch-window expiry, `NOT_EXECUTED`, provider timeout, and reconciliation han
 ## Phase 6.1 reconciliation guarantees
 
 A reconciliation capture can explain discrepancies and coverage gaps. Only the existing verified Payment evidence paths can authorize settlement, release, or reversal. Requeue changes recovery scheduling and records its audit without changing Payment evidence, active holds, or sealed journals. See [ADR 0021](adr/0021-payment-reconciliation.md).
+
+## Phase 6.2 risk admission guarantees
+
+After coordinated cutover, a new internal transfer or outbound payment reservation commits only with its matching verified immutable charge. Both paths use one gross customer/currency budget per UTC day. PostgreSQL determines the day after acquiring the final shared budget lock. Charges preserve exact minor units, the day and admission time, policy version, and decision and key references. An operation ID and a decision ID can each spend at most once in their defined scope. Rejection, rollback, and authorized exact replay spend zero. Cancellation, provider rejection, and reversals preserve the original charge. Existing Payment submission, settlement, and recovery produce no additional risk charge. See [ADR 0022](adr/0022-risk-assessment.md).

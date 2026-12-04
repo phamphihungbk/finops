@@ -23,3 +23,7 @@ Pause financial writes and drain in-flight transactions. Apply V14 and the reser
 [ADR 0019](0019-payment-settlement-and-reversals.md) applies these boundaries to settlement, rejection release, and confirmed reversals.
 
 [ADR 0020](0020-payment-outcome-recovery.md) records the durable outcome and reversal recovery boundary.
+
+## Related decision
+
+[ADR 0022](0022-risk-assessment.md) records how shared risk admission extends first authorization for transfers and payment reservations.

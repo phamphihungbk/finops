@@ -27,7 +27,9 @@ internal class RetryingTransaction(
     isolationLevel = TransactionDefinition.ISOLATION_READ_COMMITTED
   }
 
-  fun <T : Any> execute(action: () -> T): T {
+  fun <T : Any> execute(action: () -> T): T = execute(null, {}, action)
+
+  fun <T : Any> execute(refreshState: String?, beforeRetry: (refreshRequired: Boolean) -> Unit, action: () -> T): T {
     var attempt = 1
     while (true) {
       val completion = AttemptCompletion()
@@ -41,22 +43,32 @@ internal class RetryingTransaction(
         )
       } catch (failure: DataAccessException) {
         failure
+      } catch (failure: org.jooq.exception.DataAccessException) {
+        failure
       } catch (failure: TransactionException) {
         failure
       }
 
       // A SQLSTATE alone cannot establish that rollback and cleanup finished.
-      if (attempt == MAX_ATTEMPTS || !completion.rolledBack || failure.sqlState() !in retryableStates) {
+      val state = failure.sqlState()
+      val refreshRequired = refreshState != null && state == refreshState
+      val retryable = refreshRequired || state in retryableStates
+      if (attempt == MAX_ATTEMPTS || !completion.rolledBack || !retryable) {
         throw failure
       }
-      try {
-        pause(FIRST_BACKOFF_LIMIT_MS * attempt)
-      } catch (interrupted: InterruptedException) {
-        Thread.currentThread().interrupt()
-        failure.addSuppressed(interrupted)
-        throw failure
-      }
+      if (!refreshRequired) backoff(attempt, failure)
+      beforeRetry(refreshRequired)
       attempt++
+    }
+  }
+
+  private fun backoff(attempt: Int, failure: RuntimeException) {
+    try {
+      pause(FIRST_BACKOFF_LIMIT_MS * attempt)
+    } catch (interrupted: InterruptedException) {
+      Thread.currentThread().interrupt()
+      failure.addSuppressed(interrupted)
+      throw failure
     }
   }
 

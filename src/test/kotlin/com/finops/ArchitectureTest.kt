@@ -16,6 +16,8 @@ import com.finops.payment.PaymentService
 import com.finops.payment.internal.PaymentTransitions
 import com.finops.payment.internal.SimulatedPaymentProvider
 import com.finops.reconciliation.internal.ReconciliationStore
+import com.finops.risk.RiskAdmission
+import com.finops.risk.internal.RiskSimulator
 import com.finops.shared.Currency
 import com.finops.shared.Money
 import com.finops.shared.internal.MoneyJson
@@ -52,14 +54,14 @@ class ArchitectureTest {
   }
 
   @Test
-  fun `transfer uses public account ledger shared and outbox APIs`() {
+  fun `transfer uses public account ledger shared risk and outbox APIs`() {
     val modules = ApplicationModules.of(FinOpsApplication::class.java)
     val transfer = modules.getModuleByName("transfer").orElseThrow()
     assertThat(transfer.isExposed(TransferService::class.java)).isTrue()
     assertThat(transfer.isExposed(PostgresTransferRepository::class.java)).isFalse()
     assertThat(transfer.isExposed(TransferController::class.java)).isFalse()
     assertThat(transfer.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
-      .containsOnly("account", "ledger", "outbox", "shared")
+      .containsOnly("account", "ledger", "outbox", "risk", "shared")
     val outbox = modules.getModuleByName("outbox").orElseThrow()
     assertThat(outbox.isExposed(OutboxAppender::class.java)).isTrue()
     assertThat(outbox.isExposed(OutboxWorker::class.java)).isFalse()
@@ -76,14 +78,25 @@ class ArchitectureTest {
   }
 
   @Test
-  fun `payment uses public account ledger and shared APIs without delivery dependencies`() {
+  fun `payment uses public account ledger risk and shared APIs without delivery dependencies`() {
     val modules = ApplicationModules.of(FinOpsApplication::class.java)
     val payment = modules.getModuleByName("payment").orElseThrow()
     assertThat(payment.isExposed(PaymentService::class.java)).isTrue()
     assertThat(payment.isExposed(PaymentTransitions::class.java)).isFalse()
     assertThat(payment.isExposed(SimulatedPaymentProvider::class.java)).isFalse()
     assertThat(payment.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
-      .containsOnly("account", "ledger", "shared")
+      .containsOnly("account", "ledger", "risk", "shared")
+    modules.verify()
+  }
+
+  @Test
+  fun `risk exposes admission and isolates its simulator implementation`() {
+    val modules = ApplicationModules.of(FinOpsApplication::class.java)
+    val risk = modules.getModuleByName("risk").orElseThrow()
+    assertThat(risk.isExposed(RiskAdmission::class.java)).isTrue()
+    assertThat(risk.isExposed(RiskSimulator::class.java)).isFalse()
+    assertThat(risk.getDirectDependencies(modules).stream().map { it.targetModule.identifier.toString() }.toList())
+      .containsOnly("shared")
     modules.verify()
   }
 

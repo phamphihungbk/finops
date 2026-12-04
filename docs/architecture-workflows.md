@@ -40,11 +40,16 @@ The positive amount check precedes the Account call. Ledger debits simulation ca
 
 ## Transfer creation and replay
 
-Transfer locks Accounts in PostgreSQL UUID order and checks source ownership. It stores the expected event ID with the replay binding. A matching replay returns the stored receipt. It skips posting and event recording. A new success commits the replay binding, transfer, sealed journal, updated balances, and one completion event together.
+Transfer locks Accounts in PostgreSQL UUID order and checks source ownership. It stores the expected event ID with the replay binding. A matching replay returns the stored receipt. It skips posting and event recording. A new success commits the replay binding, transfer, sealed journal, updated balances, one completion event, and, after risk cutover, the verified risk charge together.
 
 ```mermaid
 flowchart TD
-    Start["Validate request"] --> Begin["Start Read Committed attempt"]
+    Start["Validate request"] -->|Post-cutover| Preflight["Preflight ownership and replay"]
+    Start -->|Before cutover| Begin["Start Read Committed attempt"]
+    Preflight -->|New transfer| Risk["Fetch decision outside JDBC"]
+    Preflight -->|Exact authorized replay| Replay
+    Preflight -->|Conflict or rejection| Reject
+    Risk --> Begin
     Begin --> Account["Lock Accounts and check owner"]
     Account --> Decision{"Replay, conflict, or eligible?"}
     Decision -->|Authorized match| Replay["Return stored receipt"]
@@ -52,10 +57,12 @@ flowchart TD
     Decision -->|New transfer| Claim["Insert transfer and replay binding"]
     Claim -->|Insert won| Ledger["Check locked available funds and seal journal"]
     Claim -->|Insert collision| Collision["Resolve winning row"]
-    Ledger --> Outbox["Append TransferCompleted v1"]
-    Outbox --> Commit["Commit financial effect and event"]
+    Ledger --> Charge["Verify and charge when risk is active"]
+    Charge --> Outbox["Append TransferCompleted v1"]
+    Outbox --> Commit["Commit financial effect, event, and any charge"]
     Commit --> Success["Return new receipt"]
     Ledger -->|Business rejection| Rollback["Roll back attempt"]
+    Charge -->|Final admission rejection| Rollback
     Rollback --> Reject
     Begin -.->|Database abort during attempt or commit| Abort["Exit template and clean up JDBC"]
     Abort --> Retry{"Retry allowed after rollback?"}
@@ -63,7 +70,7 @@ flowchart TD
     Retry -->|No| Failure["Report storage failure"]
 ```
 
-The collision path resolves to a replay or conflict. The retry loop sits outside `TransactionTemplate.execute()`. It requires confirmed rollback and a recognized PostgreSQL deadlock or serialization abort, with at most three total attempts. See [TransferService](../src/main/kotlin/com/finops/transfer/TransferService.kt), [RetryingTransaction](../src/main/kotlin/com/finops/shared/RetryingTransaction.kt), [idempotency ADR](adr/0011-transfer-idempotent-replay.md), and [confirmed-abort regression](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantSchedulesTest.kt).
+The collision path resolves to a replay or conflict. The retry loop sits outside `TransactionTemplate.execute()`. It requires confirmed rollback after a recognized PostgreSQL deadlock, serialization abort, or risk approval expiry, with at most three total attempts. The [shared admission workflow](#shared-risk-admission) shows the out-of-transaction refresh. See [TransferService](../src/main/kotlin/com/finops/transfer/TransferService.kt), [RetryingTransaction](../src/main/kotlin/com/finops/shared/RetryingTransaction.kt), [idempotency ADR](adr/0011-transfer-idempotent-replay.md), and [confirmed-abort regression](../src/test/kotlin/com/finops/transfer/invariants/FinancialInvariantSchedulesTest.kt).
 
 ## Transfer reversal
 
@@ -214,7 +221,9 @@ The simulator binds a provider request ID before execution. Timeout before execu
 
 ```mermaid
 flowchart TD
-    Command["Internal reserve or cancel"] --> Begin["Start Read Committed attempt"]
+    Command["Internal reserve or cancel"] -->|Cancel, existing result, or before cutover| Begin["Start Read Committed attempt"]
+    Command -->|New post-cutover reserve| Risk["Preflight owner and fetch risk decision outside JDBC"]
+    Risk --> Begin
     Begin --> Lock["Verify owner and lock Account, balance, then Payment"]
     Lock --> Decision{"Exact retry or valid state change?"}
     Decision -->|Exact retry| Read["Read original hold result"]
@@ -223,7 +232,8 @@ flowchart TD
     Funds -->|Eligible| Reserve["Create hold and advance payment to RESERVED"]
     Funds -->|Insufficient or inactive| Reject
     Decision -->|Cancel| Cancel["Release hold and advance payment to CANCELLED"]
-    Reserve --> Commit["Validate paired state and commit"]
+    Reserve --> Charge["Verify and charge when risk is active"]
+    Charge --> Commit["Validate paired state and commit"]
     Cancel --> Commit
     Read --> Commit
     Commit --> Result["Return committed result"]
@@ -316,3 +326,25 @@ flowchart TD
 ```
 
 A comparator uses exact minor amounts and separates provider evidence from the local application state. An export credential can read manifest and page routes. Export rows remain investigative evidence. The authenticated database login attributes operator commands, and a successful requeue commits with its audit and prior attempt history. [V18](../src/main/resources/db/migration/V18__payment_reconciliation.sql) · [V19](../src/main/resources/db/migration/V19__reconciliation_operator.sql) · [Phase 6.1 runbook](phases/6.1.md#operation-and-cutover)
+
+## Shared risk admission
+
+```mermaid
+flowchart TD
+    Preflight["Verify authority and check for an exact prior result"] --> HTTP["Fetch signed decision outside JDBC"]
+    HTTP --> Begin["Start fresh Read Committed attempt"]
+    Begin --> Locks["Take existing financial locks and recheck replay, eligibility, and funds"]
+    Locks -->|Replay won| Replay["Return the committed result"]
+    Locks --> Stage["Stage sealed transfer or paired reservation"]
+    Stage --> Verify["Match actual command and verify HMAC under key and policy locks"]
+    Verify --> Budget["Lock customer and currency budget last and sample PostgreSQL UTC time"]
+    Budget --> Commit["Commit effect, immutable charge, and daily usage together"]
+    Begin -.->|Confirmed abort or expiry| Clean["Complete rollback and JDBC cleanup"]
+    Clean --> Attempts{"Attempts remain?"}
+    Attempts -->|Yes and approval still valid| Begin
+    Attempts -->|Yes and approval expired| HTTP
+    Attempts -->|No| Unavailable["Return the final failure"]
+    Begin -.->|Unknown commit outcome| Unknown["Surface uncertainty to caller"]
+```
+
+Transfer takes Account and Ledger balance locks. Reservation takes Account, Ledger balance, then Payment before staging the hold. PostgreSQL uses the same customer/currency advisory lock across midnight and computes the UTC day only after acquiring it. A committed result retains its sampled date. A valid signed denial or an unusable decision rolls back the staged work. See the [V20 guard](../src/main/resources/db/migration/V20__risk_assessment.sql), [RiskAdmission](../src/main/kotlin/com/finops/risk/RiskAdmission.kt), and [RetryingTransaction](../src/main/kotlin/com/finops/shared/RetryingTransaction.kt).

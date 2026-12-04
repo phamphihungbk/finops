@@ -143,6 +143,7 @@ internal class TransferController(private val transfers: TransferService, privat
   private fun rejected(reason: Rejection): ResponseEntity<ProblemDetail> {
     val status = when (reason) {
       Rejection.SOURCE_NOT_FOUND -> HttpStatus.NOT_FOUND
+      Rejection.RISK_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE
       Rejection.IDEMPOTENCY_KEY_MISMATCH, Rejection.CONFLICTING_REFERENCE -> HttpStatus.CONFLICT
       else -> HttpStatus.UNPROCESSABLE_ENTITY
     }

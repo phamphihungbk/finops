@@ -47,5 +47,8 @@ sealed interface TransferResult {
     BALANCE_LIMIT,
     IDEMPOTENCY_KEY_MISMATCH,
     CONFLICTING_REFERENCE,
+    LIMIT_EXCEEDED,
+    RISK_DENIED,
+    RISK_UNAVAILABLE,
   }
 }

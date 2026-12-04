@@ -7,7 +7,13 @@ import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 
 @Service
-class AccountEligibility internal constructor(private val accounts: PostgresAccountRepository) {
+class AccountEligibility internal constructor(
+  private val accounts: PostgresAccountRepository,
+  private val ownership: AccountOwnership,
+) {
+  fun ownedCurrency(accountId: AccountId, customerId: CustomerId): Currency? =
+    ownership.ownedCurrency(accountId, customerId)
+
   /** Returns a point-in-time status check. Financial writes must recheck under their transaction's locking protocol. */
   fun isEligible(accountId: AccountId): Boolean = accounts.find(accountId)?.isEligible == true
 

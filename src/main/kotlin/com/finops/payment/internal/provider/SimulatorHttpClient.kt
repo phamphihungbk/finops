@@ -5,19 +5,15 @@ import com.finops.payment.PaymentObservation
 import com.finops.payment.ProviderIntent
 import com.finops.payment.ProviderRequestId
 import com.finops.payment.internal.ProviderReversalConfirmation
+import com.finops.shared.BoundedHttpBody
+import com.finops.shared.HttpBodyTooLarge
 import com.finops.shared.Money
-import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionStage
 import java.util.concurrent.ExecutionException
-import java.util.concurrent.Flow
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import org.springframework.http.HttpStatus
@@ -106,7 +102,7 @@ internal class SimulatorHttpClient(private val settings: ProviderSettings, crede
     allowNotFound: Boolean = false,
     decode: (HttpResponse<ByteArray>) -> T,
   ): SimulatorReply<T> {
-    val future = client.sendAsync(request) { BoundedProviderBody() }
+    val future = client.sendAsync(request) { BoundedHttpBody(MAX_WIRE_BYTES) }
     return try {
       interpret(future.get(budget.toNanos(), TimeUnit.NANOSECONDS), allowNotFound, false, decode)
     } catch (_: InterruptedException) {
@@ -121,7 +117,7 @@ internal class SimulatorHttpClient(private val settings: ProviderSettings, crede
       SimulatorReply.Failed(HttpFailure.TIMEOUT)
     } catch (failure: ExecutionException) {
       val type = when (failure.cause) {
-        is InvalidProviderBody -> HttpFailure.INVALID_RESPONSE
+        is HttpBodyTooLarge -> HttpFailure.INVALID_RESPONSE
         is java.net.http.HttpTimeoutException -> HttpFailure.TIMEOUT
         else -> HttpFailure.TRANSPORT
       }
@@ -158,39 +154,5 @@ internal class SimulatorHttpClient(private val settings: ProviderSettings, crede
     HttpStatus.PRECONDITION_FAILED -> HttpFailure.INSTANCE_MISMATCH
     HttpStatus.BAD_GATEWAY, HttpStatus.SERVICE_UNAVAILABLE, HttpStatus.GATEWAY_TIMEOUT -> HttpFailure.GATEWAY
     else -> HttpFailure.HTTP_ERROR
-  }
-}
-
-private class InvalidProviderBody : IOException("Simulator response exceeded the size limit")
-
-internal class BoundedProviderBody(private val maxBytes: Int = MAX_WIRE_BYTES) :
-  HttpResponse.BodySubscriber<ByteArray> {
-  private val result = CompletableFuture<ByteArray>()
-  private val bytes = ByteArrayOutputStream()
-  private lateinit var subscription: Flow.Subscription
-
-  override fun getBody(): CompletionStage<ByteArray> = result
-
-  override fun onSubscribe(subscription: Flow.Subscription) {
-    this.subscription = subscription
-    subscription.request(1)
-  }
-
-  override fun onNext(item: List<ByteBuffer>) {
-    if (item.sumOf { it.remaining().toLong() } + bytes.size() > maxBytes) {
-      result.completeExceptionally(InvalidProviderBody())
-      subscription.cancel()
-      return
-    }
-    for (buffer in item) bytes.write(ByteArray(buffer.remaining()).also { buffer.get(it) })
-    subscription.request(1)
-  }
-
-  override fun onError(throwable: Throwable) {
-    result.completeExceptionally(throwable)
-  }
-
-  override fun onComplete() {
-    result.complete(bytes.toByteArray())
   }
 }

@@ -100,6 +100,14 @@ tasks.register<JavaExec>("runSimulator") {
   mainClass.set("com.finops.payment.internal.provider.SimulatorMainKt")
 }
 
+tasks.register<JavaExec>("runRiskSimulator") {
+  group = "application"
+  description = "Runs the separate loopback risk simulator."
+  classpath = sourceSets.main.get().runtimeClasspath
+  javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+  mainClass.set("com.finops.risk.internal.RiskSimulatorKt")
+}
+
 tasks.test {
   useJUnitPlatform()
   systemProperty("finops.postgres.image", postgresImage.get())

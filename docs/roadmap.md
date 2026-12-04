@@ -55,11 +55,11 @@ Entry depends on Phase 5.
 
 Entry depends on Phase 6.
 
-- [7.1 — Observability](phases/7.1.md)
-- [7.2 — Security review](phases/7.2.md)
-- [7.3 — JVM performance](phases/7.3.md)
-- [7.4 — Database performance](phases/7.4.md)
-- [7.5 — Reliability and final verification](phases/7.5.md)
+- [7.1 — Kubernetes Deployment and Developer Experience](phases/7.1.md)
+- [7.2 — Observability](phases/7.2.md)
+- [7.3 — Security Hardening](phases/7.3.md)
+- [7.4 — Performance Engineering](phases/7.4.md)
+- [7.5 — Distributed Reliability and Final Verification](phases/7.5.md)
 
 Use [OpenSpec](openspec-workflow.md) for new changes starting with Phase 3.5. The [approval gates](../AGENTS.md#openspec-approval-gates) govern implementation and archive. Phase 1 requires explicit user approval. Resolve [open financial decisions](financial-invariants.md#open-decisions-and-deadlines) within their listed phases before coding affected behavior. Verify concurrent safeguards and idempotency before enabling money-moving transfer endpoints. Introduce Kafka when the outbox contract is ready.
 

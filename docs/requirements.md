@@ -31,7 +31,7 @@ FinOps models banking operations using synthetic customers and money. The projec
 
 ## Scope limits
 
-Real funds, live providers, regulatory certification, cryptocurrency, FX trading, lending, credit scoring, complex fraud detection, user interfaces, microservices, and Kubernetes are outside project scope.
+Real funds, live providers, regulatory certification, cryptocurrency, FX trading, lending, credit scoring, complex fraud detection, user interfaces, and microservices are outside project scope. Phase 7.1 permits Kubernetes as an optional local development and multi-instance verification environment. The Gradle and Docker Compose workflow remains available.
 
 ## Phase 2 account rules
 

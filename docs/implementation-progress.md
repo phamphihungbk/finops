@@ -28,7 +28,12 @@ Phase 6.3 Notifications is implementation-complete and was archived on 2026-12-0
 | [6.1 — Reconciliation](phases/6.1.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-1-reconciliation/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.1-reconciliation.md) available. Learner evidence pending. |
 | [6.2 — Risk assessment](phases/6.2.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-2-risk-assessment/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.2-risk-assessment.md) available. Learner evidence pending. |
 | [6.3 — Notifications](phases/6.3.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-3-notifications/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.3-notifications.md) available. Learner evidence pending. |
-| 7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [7 — Production readiness](phases/7.md) | [Roadmap restructure archived](../openspec/changes/archive/2026-12-05-phase-7-roadmap-restructure/tasks.md#archive-review). Sub-phases pending. | Pending |
+| [7.1 — Kubernetes Deployment and Developer Experience](phases/7.1.md) | Pending | Pending |
+| [7.2 — Observability](phases/7.2.md) | Pending | Pending |
+| [7.3 — Security Hardening](phases/7.3.md) | Pending | Pending |
+| [7.4 — Performance Engineering](phases/7.4.md) | Pending | Pending |
+| [7.5 — Distributed Reliability and Final Verification](phases/7.5.md) | Pending | Pending |
 
 ## OpenSpec adoption verification
 

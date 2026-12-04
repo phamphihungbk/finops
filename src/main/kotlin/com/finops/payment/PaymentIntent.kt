@@ -12,7 +12,7 @@ value class PaymentId(val value: UUID)
 @JvmInline
 value class ProviderRequestId(val value: UUID)
 
-enum class PaymentLifecycle { CREATED, RESERVED, CANCELLED, SUBMISSION_STARTED, SETTLED }
+enum class PaymentLifecycle { CREATED, RESERVED, CANCELLED, SUBMISSION_STARTED, SETTLED, REJECTED, REVERSED }
 
 enum class ProviderOutcome { PENDING, SUCCEEDED, REJECTED }
 

@@ -11,7 +11,10 @@ internal sealed interface SubmissionStep {
   data class LoseResponseAfterExecution(val outcome: ProviderOutcome) : SubmissionStep
 }
 
-internal class SimulatedPaymentProvider(scripts: Map<ProviderRequestId, List<SubmissionStep>>) : PaymentProvider {
+internal class SimulatedPaymentProvider(
+  scripts: Map<ProviderRequestId, List<SubmissionStep>>,
+  private val initialOutcome: ProviderOutcome? = null,
+) : PaymentProvider {
   private val remainingSteps = scripts.mapValues { (_, steps) -> ArrayDeque(steps) }
   private val bindings = mutableMapOf<ProviderRequestId, Binding>()
 
@@ -29,7 +32,8 @@ internal class SimulatedPaymentProvider(scripts: Map<ProviderRequestId, List<Sub
   }
 
   private fun executeStep(requestId: ProviderRequestId, binding: Binding): ProviderSubmission {
-    val step = checkNotNull(remainingSteps[requestId]?.removeFirstOrNull()) { "No submission step configured" }
+    val step = remainingSteps[requestId]?.removeFirstOrNull()
+      ?: SubmissionStep.Execute(checkNotNull(initialOutcome) { "No submission step configured" })
     return when (step) {
       is SubmissionStep.Execute -> ProviderSubmission.Confirmed(execute(requestId, binding, step.outcome))
       SubmissionStep.TimeoutBeforeExecution -> ProviderSubmission.Ambiguous

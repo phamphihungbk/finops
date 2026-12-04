@@ -17,3 +17,7 @@ The operation preserves provider evidence on timeout and retains only the latest
 The simulator binds the provider request ID on receipt, before it executes the operation. Matching submissions reuse the provider operation. Lookups and retries return the same revision until an explicit step advances pending state. Both timeout scripts return the same ambiguous observation. The lost-response script first stores the provider outcome. Provider dispatch, network timeouts, and provider restart recovery belong to later slices.
 
 [ADR 0017](0017-balance-reservations.md) applies these boundaries to payment reservation, cancellation, and hold-aware debits.
+
+[ADR 0018](0018-simulated-provider-integration.md) applies these boundaries to authenticated HTTP submission and evidence recording.
+
+[ADR 0019](0019-payment-settlement-and-reversals.md) applies these boundaries to settlement, rejection release, and confirmed reversals.

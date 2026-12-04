@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 5.2 balance reservations is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
+Phase 5.5 ambiguous outcomes and recovery is implementation-complete and was archived on 2026-12-04. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -22,11 +22,50 @@ Phase 5.2 balance reservations is implementation-complete and was archived on 20
 | [4.3 — Event failure recovery](phases/4.3.md) | Complete. Archived on 2026-12-03. See the [archive review](../openspec/changes/archive/2026-12-03-phase-4-3-event-failure-recovery/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-04.3-event-failure-recovery.md) available. Learner evidence pending. |
 | [5.1 — Payment domain and state machine](phases/5.1.md) | Complete and archived. See the [reviewed change](../openspec/changes/archive/2026-12-03-phase-5-1-payment-domain-and-state-machine/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.1-payment-domain-and-state-machine.md) available. Learner evidence pending. |
 | [5.2 — Balance reservations](phases/5.2.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-2-balance-reservations/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.2-balance-reservations.md) available. Learner evidence pending. |
-| 5.3–7 | Pending. See the [roadmap](roadmap.md). | Pending |
+| [5.3 — Simulated provider integration](phases/5.3.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-3-simulated-provider-integration/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.3-simulated-provider-integration.md) available. Learner evidence pending. |
+| [5.4 — Settlement and payment reversals](phases/5.4.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-4-settlement-and-payment-reversals/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.4-payment-settlement-and-reversals.md) available. Learner evidence pending. |
+| [5.5 — Ambiguous outcomes and recovery](phases/5.5.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-5-5-ambiguous-outcomes-and-recovery/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-05.5-ambiguous-outcomes-and-recovery.md) available. Learner evidence pending. |
+| 6–7 | Pending. See the [roadmap](roadmap.md). | Pending |
 
 ## OpenSpec adoption verification
 
 Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor` resolved the local root. The Phase 3.5 proposal, delta, design, and tasks passed `openspec validate --all --strict`. Archive and spec merge were exercised on a disposable change during evaluation. The first reviewed archive published the [financial concurrency spec](../openspec/specs/financial-concurrency/spec.md).
+
+## Phase 5.5 verification
+
+The [acceptance evidence](phases/5.5.md#acceptance-evidence) maps all 34 scenarios to PostgreSQL 17.12 integration tests and separate simulator JVMs over HTTP where provider behavior is involved. [ADR 0020](adr/0020-payment-outcome-recovery.md) records durable scheduling, the evidence boundary, and guarded apply.
+
+| Check | Observed result |
+| --- | --- |
+| Focused container and Modulith checks | `./gradlew test --tests 'com.finops.payment.PaymentRecovery*Test' --tests '*ArchitectureTest' detekt` passed 26 tests both before implementation review and in the pre-archive rerun, with zero failures, errors, or skips. |
+| Complete build | `./gradlew clean build` passed 299 tests with zero failures, errors, or skips. It applied Flyway through V17, regenerated jOOQ sources, and passed ktlint, Detekt, compilation, Modulith, and JAR assembly. |
+| Architecture and OpenSpec | All 13 Mermaid diagrams rendered, local documentation links resolved, and strict OpenSpec validation passed. The [canonical spec](../openspec/specs/payment-recovery/spec.md) preserves all eight requirements and 34 verified scenarios. |
+
+Recovery remains default-off. A deployment still requires the coordinated pause and drain, and restarting the in-memory simulator loses its original state and pin. The diagnostics role provides read-only reconciliation visibility. [Activation runbook](phases/5.5.md#activation-and-rollback)
+
+## Phase 5.4 verification
+
+The [acceptance evidence](phases/5.4.md#acceptance-evidence) records all 33 scenarios. [ADR 0019](adr/0019-payment-settlement-and-reversals.md) describes the accounting, reciprocal guards, and activation.
+
+| Check | Observed result |
+| --- | --- |
+| Focused and pre-archive suite | Both runs passed 84 tests, including 25 Phase 5.4 tests. PostgreSQL verified the exact settlement and inverse journals, blocked sources, direct SQL commit guards, authorized replay, and the fresh transaction boundary. A separate simulator JVM verified pinned reversal lookup before confirmation and application. |
+| Clean build | `./gradlew --no-daemon clean build` passed all 276 tests with zero failures, errors, or skips. V16 migration, jOOQ generation, Java and Kotlin compilation, ktlint, Detekt, and Modulith passed. |
+| Architecture and OpenSpec | All 12 Mermaid diagrams rendered, local documentation links resolved, and strict OpenSpec validation passed. The [canonical spec](../openspec/specs/payment-settlement-and-reversals/spec.md) retains all nine reviewed requirements. Strict validation passed ten canonical specs and twelve archived changes. |
+
+The migration checks used representative stored V15 evidence and active holds. Reversal confirmations were generated by the isolated test harness. Phase 5.5 owns durable recovery.
+
+## Phase 5.3 verification
+
+The [acceptance evidence](phases/5.3.md#acceptance-evidence) records all 33 scenarios. [ADR 0018](adr/0018-simulated-provider-integration.md) describes the guarded start, process pin, and evidence boundaries.
+
+| Check | Observed result |
+| --- | --- |
+| Focused and pre-archive suite | Both runs passed 74 tests, including 24 Phase 5.3 tests. Real PostgreSQL verified durable attempts, lock races, evidence writes, and role permissions. The separate simulator JVM verified authentication, request validation, restart fencing, and ambiguity after timeout or cancellation. |
+| Clean build | `./gradlew --no-daemon clean build` passed all 251 tests with zero failures, errors, or skips. V15 migration, jOOQ generation, Java and Kotlin compilation, ktlint, Detekt, and Modulith passed. |
+| Architecture and OpenSpec | All 11 Mermaid diagrams rendered, local documentation links resolved, and strict OpenSpec validation passed. The [canonical spec](../openspec/specs/simulated-provider-integration/spec.md) retains all seven reviewed requirements. Strict validation passed nine canonical specs and eleven archived changes. |
+
+The default stack requires no simulator. Local testing exercised process loss with synthetic data. Phases 5.4 and 5.5 retain settlement and durable recovery responsibilities.
 
 ## Phase 5.2 verification
 
@@ -290,4 +329,4 @@ Verified on macOS ARM64 with Corretto 21.0.13.1 and OrbStack Docker 29.8.2. The 
 
 ## Next task
 
-Phase 5.3 awaits an explicit request.
+Phase 5.5 awaits an explicit request.

@@ -88,9 +88,22 @@ tasks.compileKotlin {
   dependsOn(generateJooq)
 }
 
+springBoot {
+  mainClass.set("com.finops.FinOpsApplicationKt")
+}
+
+tasks.register<JavaExec>("runSimulator") {
+  group = "application"
+  description = "Runs the separate loopback payment simulator."
+  classpath = sourceSets.main.get().runtimeClasspath
+  javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+  mainClass.set("com.finops.payment.internal.provider.SimulatorMainKt")
+}
+
 tasks.test {
   useJUnitPlatform()
   systemProperty("finops.postgres.image", postgresImage.get())
+  systemProperty("finops.test.runtimeClasspath", sourceSets.test.get().runtimeClasspath.asPath)
 }
 
 ktlint {

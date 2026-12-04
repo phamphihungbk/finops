@@ -7,7 +7,7 @@ Phase 0 establishes design constraints. Phase 3 validates enforcement against Po
 - Customer accounts are EUR-only and financial arithmetic is same-currency. No overdraft is allowed on customer accounts.
 - Money supports EUR (2 decimal places), JPY (0), and KWD (3), with signed minor units from `-Long.MAX_VALUE` to `Long.MAX_VALUE`. Parse decimal strings exactly, reject fractional minor units and overflow, and serialize fixed-scale decimal strings. Positive transfer and posting magnitudes are separate business rules. Ledger postings store `BIGINT` plus a currency code. See [ADR 0006](adr/0006-money-representation.md).
 - Treat customer deposits as credit-normal liabilities on FinOps' books. The ledger owns journal accounts. Customer liability accounts reference customer accounts. System accounts belong to the simulation. Debit-normal assets increase on debit. Credit-normal liabilities and equity increase on credit.
-- Fund accounts with authorized synthetic entries that debit a simulation cash asset and credit a customer liability. Internal transfer debits the sender liability and credits the recipient liability. An outbound payment settlement debits the customer liability and credits a simulation cash or clearing asset according to the final settlement chart.
+- Fund accounts with authorized synthetic entries that debit a simulation cash asset and credit a customer liability. Internal transfer debits the sender liability and credits the recipient liability. An outbound payment settlement debits the customer liability and credits the existing EUR simulation cash asset.
 - Posted journal entries are authoritative for booked balance. Store a transactionally updated projection for reads and authorization. Active reservation records are authoritative for holds. Available balance equals booked balance less active holds.
 - Reservations reduce available balance and leave booked balance unchanged. Settlement consumes a hold as it posts the agreed amount. Failed or cancelled operations may release a hold only once the provider outcome authorizes release. Ambiguous payment outcomes retain the hold until resolved.
 - Use one full reversing journal for an eligible original. The reversal swaps debit and credit postings and records actor, reason, and original reference. An internal reversal that would overdraw the recipient is rejected under the initial policy. A completed external payment reversal requires a confirmed provider reversal.
@@ -74,3 +74,13 @@ Each new internal transfer must commit one `TransferCompleted` v1 event with the
 ## Phase 5.2 hold guarantees
 
 An active hold binds the full immutable amount of one payment to its source liability. Payment lifecycle and hold state commit together. Ledger derives availability from booked funds less the exact active sum, and rejects a journal debit that would leave booked funds below that sum. The guard applies to SQL sealing under the runtime role. Pre-submission cancellation releases the hold and terminates the intent atomically. Pending and ambiguous outcomes keep the hold in place. Settlement and its matching booked debit share a commit in the PostgreSQL fixture. See [ADR 0017](adr/0017-balance-reservations.md).
+
+
+## Phase 5.4 settlement and reversal guarantees
+
+Confirmed success consumes the full hold and records the exact sealed debit and simulation cash credit with the settled payment. Confirmed rejection releases the hold and records no journal. An authenticated pinned reversal confirmation is recorded separately before the inverse journal. The inverse restores the customer liability and debits simulation cash. Database commit checks protect reciprocal links, original history, and the complete effect for each authorized operation. See [ADR 0019](adr/0019-payment-settlement-and-reversals.md).
+
+
+## Phase 5.5 payment recovery guarantees
+
+Dispatch-window expiry, `NOT_EXECUTED`, provider timeout, and reconciliation handoff leave unresolved holds active. Only matching confirmed terminal evidence can settle or release through the existing guarded operations. A valid live recovery claim is required for evidence writes, and financial apply and work completion commit atomically under the same current claim. The worker never resubmits or repins a provider operation. See [ADR 0020](adr/0020-payment-outcome-recovery.md).

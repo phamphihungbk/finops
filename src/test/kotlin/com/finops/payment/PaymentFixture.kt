@@ -76,7 +76,11 @@ internal abstract class PaymentFixture {
         amount.minorUnits,
         payment.sourceAccount.value,
       )
-      jdbc.update("update finops.payment set lifecycle = 'SUBMISSION_STARTED' where id = ?", payment.id.value)
+      jdbc.update(
+        "update finops.payment set lifecycle = 'SUBMISSION_STARTED', simulator_instance_id = gen_random_uuid(), " +
+          "submission_fence_hash = sha256(uuid_send(gen_random_uuid())), submission_attempt = 3 where id = ?",
+        payment.id.value,
+      )
     }
     return checkNotNull(repository.find(payment.id))
   }
@@ -85,6 +89,7 @@ internal abstract class PaymentFixture {
     PaymentObservation.Snapshot(payment.providerRequestId, revision, payment.intent, outcome)
 
   protected fun row(id: PaymentId) = observer.queryForMap("select * from finops.payment where id = ?", id.value)
+    .mapValues { (_, value) -> if (value is ByteArray) java.util.HexFormat.of().formatHex(value) else value }
 
   protected fun independentConnection() = DriverManager.getConnection(
     connection.jdbcUrl,

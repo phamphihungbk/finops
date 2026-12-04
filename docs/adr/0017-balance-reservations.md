@@ -17,3 +17,9 @@ Reserve and cancel retry at most three times in total. Only a confirmed rollback
 ## Cutover
 
 Pause financial writes and drain in-flight transactions. Apply V14 and the reservation grants with the migration owner. Older readers must stop serving before holds can become active. Resume financial writes and permit reservations only after every serving instance is hold-aware. Inspect pre-existing submitted data before migration. Normal V13 runtime can only create intents. Preserve holds and schema guards if traffic must pause after activation, and recover forward with a compatible binary. [Phase 5.2 record](../phases/5.2.md)
+
+[ADR 0018](0018-simulated-provider-integration.md) applies these boundaries to authenticated HTTP submission and evidence recording.
+
+[ADR 0019](0019-payment-settlement-and-reversals.md) applies these boundaries to settlement, rejection release, and confirmed reversals.
+
+[ADR 0020](0020-payment-outcome-recovery.md) records the durable outcome and reversal recovery boundary.

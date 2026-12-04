@@ -15,6 +15,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 
+@org.springframework.boot.test.context.SpringBootTest(properties = ["spring.flyway.target=15"])
 internal class BalanceReservationDatabaseTest : BalanceReservationFixture() {
   @Test
   fun `BR-20 runtime can call guarded operations but cannot mutate payment or hold rows`() {

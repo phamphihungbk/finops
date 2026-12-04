@@ -15,3 +15,9 @@ Keep all external calls outside financial database transactions. A provider time
 [ADR 0016](0016-payment-domain-and-state-machine.md) applies the boundary to durable payment intent and separate provider evidence before the later reservation, dispatch, and settlement slices.
 
 [ADR 0017](0017-balance-reservations.md) applies these boundaries to payment reservation, cancellation, and hold-aware debits.
+
+[ADR 0018](0018-simulated-provider-integration.md) applies these boundaries to authenticated HTTP submission and evidence recording.
+
+[ADR 0019](0019-payment-settlement-and-reversals.md) applies these boundaries to settlement, rejection release, and confirmed reversals.
+
+[ADR 0020](0020-payment-outcome-recovery.md) records the durable outcome and reversal recovery boundary.

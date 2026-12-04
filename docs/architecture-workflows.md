@@ -175,28 +175,40 @@ Replay leaves live offsets unchanged. The per-entry replay guard prevents overla
 ```mermaid
 sequenceDiagram
     participant C as Internal caller
-    participant P as Payment module
-    participant A as Account ownership
-    participant D as Guarded PostgreSQL operation
-    participant T as Integration fixture
-    participant S as In-memory simulator
-    C->>P: Create intent with source and exact Money
-    P->>A: Verify owner and currency
-    P->>D: Commit CREATED intent and both IDs
-    D-->>P: Return committed version-zero intent
-    P-->>C: Return created intent
-    opt Evidence path exercised by tests
-        T->>D: Seed SUBMISSION_STARTED and active hold as migration owner
-        T->>S: Submit with persisted provider request ID
-        S-->>T: Matched snapshot or ambiguous observation
-        T->>P: Record observation and expected payment version
-        P->>D: Match intent and guard the transition
-        D-->>P: Commit new evidence or return a no-op or conflict
-        P-->>T: Return transition result
+    participant P as Payment submission
+    participant D as PostgreSQL
+    participant S as Separate simulator
+    C->>P: Submit owned reserved intent
+    P->>P: Admit within per-instance limit
+    P->>S: Authenticated identity lookup
+    S-->>P: Process identity
+    P->>D: Lock Account, Ledger balance, and Payment
+    P->>D: Commit SUBMISSION_STARTED, pin, attempt one, and recovery window
+    D-->>P: Confirm commit and release locks
+    P->>S: POST original request and pinned identity
+    S-->>P: Snapshot or uncertain response
+    P->>D: Record evidence under current Payment lock
+    opt Retryable failure within budget
+        P->>D: Allocate and commit next attempt
+        P->>S: POST same request and pin
+        S-->>P: Snapshot or uncertain response
+        P->>D: Record evidence in a new transaction
+    end
+    alt Winning invocation exits normally
+        P->>D: Close dispatch window with original fence
+        P-->>C: Return observation with hold unchanged
+    else Invocation aborts or close is uncertain
+        Note over D: Recovery can use database expiry
+    end
+    opt Trusted explicit apply of confirmed outcome
+        C->>P: Apply stored terminal evidence
+        P->>D: Lock Account, Ledger balances, and Payment
+        D-->>P: Commit exact settlement or hold release
+        P-->>C: Return saved application outcome
     end
 ```
 
-The simulator is process-local. A timeout before execution and a response lost after execution produce the same ambiguous observation. A matching status lookup in the simulator can distinguish the two provider-side states. Phase 5.3 adds the production provider call. An active hold protects funds while the outcome is unresolved. A confirmed provider result leaves the local lifecycle at `SUBMISSION_STARTED` until the later financial effect commits. See [ADR 0016](adr/0016-payment-domain-and-state-machine.md).
+The simulator binds a provider request ID before execution. Timeout before execution and response loss after execution can both be ambiguous to FinOps. Read-only lookup against the pinned simulator distinguishes its provider-side state without advancing it. A replacement process rejects the old pin. Recovery eligibility follows a confirmed window close or database expiry. See [ADR 0018](adr/0018-simulated-provider-integration.md).
 
 ## Payment reservation and cancellation
 
@@ -219,4 +231,62 @@ flowchart TD
     Retry -->|Attempts remain| Begin
 ```
 
-A hold changes availability and leaves the booked projection unchanged. Cancelling a reserved intent on a blocked account releases the hold while the Account block stays in force. Ambiguity and elapsed time preserve the hold. The settlement fixture demonstrates consumption and the matching booked debit in one commit. A production settlement operation and clearing entries belong to Phase 5.4. See [PaymentService](../src/main/kotlin/com/finops/payment/PaymentService.kt), [LedgerReservations](../src/main/kotlin/com/finops/ledger/LedgerReservations.kt), and [V14](../src/main/resources/db/migration/V14__balance_reservations.sql).
+A hold changes availability and leaves the booked projection unchanged. Cancelling a reserved intent on a blocked account releases the hold while the Account block stays in force. Submission and cancellation check the same lock order. A committed start ends pre-submission cancellation and retains the hold. Ambiguity and elapsed time preserve the hold. The settlement fixture demonstrates consumption and the matching booked debit in one commit. Phase 5.4 applies settlement directly against existing EUR simulation cash. See [PaymentService](../src/main/kotlin/com/finops/payment/PaymentService.kt), [LedgerReservations](../src/main/kotlin/com/finops/ledger/LedgerReservations.kt), and [V14](../src/main/resources/db/migration/V14__balance_reservations.sql).
+
+
+## Payment reversal confirmation and application
+
+```mermaid
+sequenceDiagram
+    participant C as Trusted internal caller
+    participant P as Payment
+    participant S as Original pinned simulator
+    participant D as PostgreSQL
+    C->>P: Request reversal lookup for settled payment
+    P->>S: Authenticated read-only lookup
+    alt Matching confirmation
+        S-->>P: Return verified reversal details
+        P->>D: Recheck settlement and commit immutable confirmation
+        D-->>P: Return recorded evidence
+        P-->>C: Return confirmation
+    else Missing, invalid, or unavailable response
+        S-->>P: Lookup fails or finds no confirmation
+        P-->>C: Return lookup outcome without a new confirmation
+    end
+    opt Trusted explicit apply of previously recorded confirmation
+        C->>P: Apply recorded reversal
+        P->>D: Lock Account, Ledger balances, and Payment
+        D-->>P: Commit exact inverse or return a prior result
+        P-->>C: Return apply result
+    end
+```
+
+A replacement simulator cannot confirm an operation bound to the old process. The verified confirmation and recovery work commit together and remain usable after the simulator becomes unavailable. A failed inverse posting preserves the settled payment, consumed hold, and reversal confirmation. [Reversal lookup](../src/main/kotlin/com/finops/payment/internal/settlement/PaymentReversalLookup.kt) · [V16](../src/main/resources/db/migration/V16__payment_settlement_and_reversals.sql)
+
+
+## Payment outcome recovery
+
+```mermaid
+flowchart TD
+    Produced["Start or reversal confirmation commits with work"]
+    Produced --> Due{"Window and lease clear, work due, budget and capability available"}
+    Due -->|Wait| Queue["Retain work and existing financial state"]
+    Due -->|Ready| Claim["Commit claim, attempt, lease and next due time"]
+    Claim --> Fact{"Read committed evidence and effects"}
+    Fact -->|Effect exists| Complete["Fenced completion using saved result"]
+    Fact -->|Stored evidence and apply enabled| Apply["Commit guarded financial apply and work completion"]
+    Fact -->|Needs status| Status["Authenticated pinned GET outside JDBC"]
+    Status -->|Matching snapshot| Evidence["Record evidence in a separate fenced transaction"]
+    Evidence -->|Terminal and apply enabled| Apply
+    Evidence -->|Pending, stale or apply disabled| Retry["Record disposition and respect persisted due time"]
+    Status -->|Missing or transient| Retry
+    Status -->|Pin mismatch or conflict| Handoff["Record durable reconciliation handoff"]
+    Evidence -->|Revision conflict| Handoff
+    Retry -->|Budget remains| Due
+    Retry -->|Exhausted and unresolved| Handoff
+    Claim -.->|Crash or unknown claim commit| Queue
+    Apply -.->|Expired before commit| Queue
+    Apply -.->|Uncertain commit response| Recheck["Recheck durable work and financial result on a later cycle"]
+```
+
+A late reply cannot mutate Payment with an expired or replaced claim. Expiry and persisted delay both constrain takeover. Each committed claim counts, even before status starts. After an uncertain apply commit, the next cycle reads the saved effect and work state. Unresolved payments retain their hold. Operators can read the restricted diagnostics view. Phase 6.1 owns manual reconciliation operations. [Worker](../src/main/kotlin/com/finops/payment/internal/recovery/PaymentRecoveryWorker.kt) · [V17](../src/main/resources/db/migration/V17__payment_recovery.sql) · [Runbook](phases/5.5.md#activation-and-rollback)

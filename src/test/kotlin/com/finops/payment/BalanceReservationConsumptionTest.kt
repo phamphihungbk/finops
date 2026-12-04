@@ -9,7 +9,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.SpringBootTest
 
-@SpringBootTest(properties = ["finops.test.fixture=settlement-consumption"])
+@SpringBootTest(properties = ["spring.flyway.target=15", "finops.test.fixture=settlement-consumption"])
 internal class BalanceReservationConsumptionTest : BalanceReservationFixture() {
   @BeforeEach
   fun permitFixtureJournalInIsolatedDatabase() {
@@ -119,7 +119,8 @@ internal class BalanceReservationConsumptionTest : BalanceReservationFixture() {
     jdbc.update(
       """
       update finops.payment set lifecycle = 'SUBMISSION_STARTED', provider_outcome = 'SUCCEEDED',
-        provider_revision = 1, version = 2 where id = ?
+        provider_revision = 1, version = 2, simulator_instance_id = gen_random_uuid(),
+        submission_fence_hash = sha256(uuid_send(gen_random_uuid())), submission_attempt = 1 where id = ?
       """.trimIndent(),
       payment.id.value,
     )

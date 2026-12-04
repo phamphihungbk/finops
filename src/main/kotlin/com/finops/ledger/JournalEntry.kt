@@ -16,6 +16,8 @@ enum class JournalSource {
   SIMULATED_FUNDING,
   INTERNAL_TRANSFER,
   TRANSFER_REVERSAL,
+  PAYMENT_SETTLEMENT,
+  PAYMENT_REVERSAL,
 }
 
 data class JournalDetails(

@@ -4,7 +4,7 @@ Use one Gradle application module on Java 21, rooted at `com.finops`. Introduce 
 
 ## System context
 
-This view covers the implementation through Phase 5.1. API clients use one Spring Boot deployment backed by PostgreSQL.
+This view covers the implementation through Phase 5.5. API clients use one Spring Boot deployment backed by PostgreSQL.
 
 ```mermaid
 flowchart LR
@@ -14,13 +14,17 @@ flowchart LR
     DB[("PostgreSQL / financial and consumer schemas")]
     Broker["Kafka / transfer events topic"]
     Operator["Internal recovery CLI"]
+    Simulator["Separate payment simulator"]
+    PaymentDiagnostics["Authorized payment diagnostics"]
     Client -->|HTTP API and bearer token| App
     Operator -->|Guarded replay, release, and diagnostics| DB
     Operator -->|Read-only offset diagnostics| Broker
+    PaymentDiagnostics -->|Restricted recovery view| DB
     App -->|Issuer metadata and verification keys| Issuer
     App -->|Financial JDBC and separate consumer JDBC| DB
     App -->|Publisher identity, when enabled| Broker
     Broker -->|Consumer identity reads events, when enabled| App
+    App -->|Authenticated provider HTTP, when enabled| Simulator
 ```
 
 The issuer link applies to environments configured for external JWT validation. Local and test profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. Kafka delivery is default-off. When enabled, separate Kafka identities publish and consume, and a restricted database login can directly access only the receipt and projection tables and uses guarded quarantine operations. See [Spring configuration](../src/main/resources/application.yml), [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt), and the [Kafka runbook](kafka-runbook.md).
@@ -30,13 +34,13 @@ The issuer link applies to environments configured for external JWT validation. 
 | Implemented module | Owns | Direct business dependencies |
 | --- | --- | --- |
 | account | Owner, currency, lifecycle, eligibility | shared |
-| ledger | Ledger accounts, journal, postings, booked balance projections, and holds | account, shared |
+| ledger | Ledger accounts, journal, postings, booked balance projections, holds, and payment posting operations | account, shared |
 | transfer | Transfer and reversal records, history, orchestration, idempotency | account, ledger, outbox, shared |
 | outbox | Durable completion events, leases, retries, parking and release, Kafka publication | eventdelivery |
 | eventdelivery | Versioned wire codec, delivery settings, and recovery metrics binding | None |
 | transfercompletion | Kafka consumer, quarantine, replay, receipts, and completion projection | eventdelivery |
 | eventoperator | Internal CLI orchestration and diagnostics | eventdelivery, transfercompletion |
-| payment | Immutable outbound intent, reservation lifecycle, release authority, guarded provider evidence, in-process simulator | account, ledger, shared |
+| payment | Immutable outbound intent, reservation lifecycle, release authority, guarded provider evidence, internal submission, settlement, reversal, and durable recovery work | account, ledger, shared |
 | shared | Exact Money and currency | None |
 
 ```mermaid
@@ -63,7 +67,6 @@ The following directions describe planned capabilities. The [roadmap](roadmap.md
 
 | Planned capability | Intended ownership | Planned business dependencies |
 | --- | --- | --- |
-| Payment dispatch and settlement | Provider dispatch and recovery, application of confirmed payment outcomes | Payment, Account, and Ledger boundaries |
 | reconciliation | Provider/internal comparisons, reports, run history | payment, ledger |
 | risk | Limits and simulated risk results | account, shared |
 | notification | Consumed event identities and simulated delivery | Event contracts through explicit named interfaces |
@@ -77,7 +80,9 @@ The following directions describe planned capabilities. The [roadmap](roadmap.md
 - PostgreSQL stores the authoritative journal and its booked balance projection. Privileged maintenance can verify or rebuild projections from sealed postings.
 - Payment creation checks owned currency and creates a version-zero intent. Guarded evidence updates compare the provider snapshot to the immutable intent under a Payment row lock. Reserve and cancel coordinate Account, Ledger balance, and Payment locks before changing the hold. New journal debits must leave booked funds covering the remaining active holds.
 
-[Business workflows](architecture-workflows.md) trace funding, transfers, reversals, outbox claims, and payment reservations. Future phases coordinate provider calls outside financial transactions and record reconciliation findings through module APIs. See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) and the [roadmap](roadmap.md).
+- Payment recovery claims separately from financial writes, checks status outside JDBC, and records verified evidence in its own transaction. Local application and work completion share a fenced transaction.
+
+[Business workflows](architecture-workflows.md) trace financial writes, event recovery, and payment recovery. See [ADR 0003](adr/0003-transaction-and-delivery-boundaries.md) and the [roadmap](roadmap.md).
 
 ## PostgreSQL relationships
 
@@ -95,10 +100,29 @@ erDiagram
         uuid source_account_id FK
         bigint amount_minor
         bigint version
+        uuid simulator_instance_id
+        bigint submission_attempt
         bigint provider_revision
         bigint ambiguous_attempt
     }
+    PAYMENT ||--o{ PAYMENT_RECOVERY : "has distinct outcome and reversal work"
+    PAYMENT_RECOVERY {
+        bigint id PK
+        uuid payment_id FK
+        text kind
+        text state
+        integer attempts
+        timestamptz dispatch_until
+        timestamptz next_eligible_at
+        timestamptz lease_until
+    }
     PAYMENT ||--o| LEDGER_HOLD : "has durable hold"
+    PAYMENT ||--o| PAYMENT_APPLICATION : "records applied outcome"
+    JOURNAL_ENTRY |o..o| PAYMENT_APPLICATION : "backs successful outcome"
+    PAYMENT ||--o| PAYMENT_REVERSAL_CONFIRMATION : "records pinned evidence"
+    PAYMENT_REVERSAL_CONFIRMATION ||--o| PAYMENT_REVERSAL : "authorizes inverse"
+    PAYMENT ||--o| PAYMENT_REVERSAL : "has full reversal"
+    JOURNAL_ENTRY ||..o| PAYMENT_REVERSAL : "backs inverse"
     LEDGER_ACCOUNT ||--o{ LEDGER_HOLD : "reserves liability"
     JOURNAL_ENTRY |o..o| LEDGER_HOLD : "backs consumption"
     LEDGER_HOLD {
@@ -133,7 +157,7 @@ erDiagram
     }
 ```
 
-Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. Payment links to an Account and matching currency. Its version, evidence revision, and latest ambiguous attempt record distinct facts. A Ledger hold inherits its source, currency, and amount from the payment intent. V14 validates the committed pair and the journal link for test-only consumption. See [V3–V14 migrations](../src/main/resources/db/migration).
+Cardinality describes committed rows. System ledger accounts have no customer account. Each committed ledger account has one booked projection, initialized by V4 triggers. Posted journals have both debit and credit lines. Currency is part of the posting and transfer foreign keys where required. V5 and V7 use deferred checks in addition to foreign keys to enforce exact sealed journal linkage and reversal posting inversion. V8 uses reciprocal foreign keys and an insert guard. Pre-cutover transfers have no expected event ID and cannot acquire a completion event. Every new transfer has exactly one matching event. The consumer receipt and projection commit together in their own schema. Consumer quarantine and replay audit share that boundary. Quarantine deduplicates by logical consumer, Kafka cluster and topic identity, partition, and offset. The outbox retains its release audit independently. Payment links to an Account and matching currency. Its version, pinned simulator instance, allocated send attempt, evidence revision, and latest ambiguous attempt record distinct facts. A Ledger hold inherits its source, currency, and amount from the payment intent. V14 validates the committed hold pair. V16 validates the outcome, confirmation, and reciprocal sealed journal links. V17 limits recovery to one outcome and one reversal work item per payment with a unique payment-and-kind key. See [V3–V17 migrations](../src/main/resources/db/migration).
 
 ## Dependency introduction
 
@@ -208,4 +232,19 @@ Payment owns intent and provider knowledge. The internal creation path checks Ac
 
 ## Phase 5.2 balance reservations
 
-Payment calls Ledger's public reserve and cancel operations inside a Read Committed transaction. PostgreSQL verifies ownership and version, locks Account → Ledger balance → Payment, then inserts or releases the hold and advances the lifecycle. Ledger sums active holds for availability, and the journal seal enforces the same floor for permitted SQL debits. Production grants enable guarded reserve and cancel calls. The settlement source classification exists only in an isolated test fixture. See [ADR 0017](adr/0017-balance-reservations.md).
+Payment calls Ledger's public reserve and cancel operations inside a Read Committed transaction. PostgreSQL verifies ownership and version, locks Account → Ledger balance → Payment, then inserts or releases the hold and advances the lifecycle. Ledger sums active holds for availability, and the journal seal enforces the same floor for permitted SQL debits. Production grants enable guarded reserve and cancel calls. The original Phase 5.2 consumption check used an isolated fixture. Phase 5.4 enables the guarded settlement classification for the application. See [ADR 0017](adr/0017-balance-reservations.md).
+
+
+## Phase 5.3 simulated provider integration
+
+FinOps enables the internal submission coordinator only with explicit configuration. The simulator runs separately and authenticates all HTTP operations. Each process generates a new identity, which FinOps pins before it starts submission. V15 guards start and retry allocation. Only the live winning invocation holds the opaque fence, whose hash is stored in PostgreSQL. HTTP runs after the transaction releases its locks. Evidence commits separately under the current Payment version and existing revision rules. Outcome apply and reversal use a separate transaction. V17 records a dispatch window with start and closes it with the original invocation fence. See [ADR 0018](adr/0018-simulated-provider-integration.md).
+
+
+## Phase 5.4 payment settlement and reversals
+
+After committed terminal evidence, a trusted caller can explicitly apply the outcome. Success debits the original customer liability and credits existing EUR simulation cash while consuming the hold. Rejection releases the hold without a booked effect. The read-only reversal lookup checks the original instance pin, and its confirmation commits before local reversal. Reversal appends the exact inverse journal and preserves the original settlement and hold. PostgreSQL verifies both directions of the financial links for permitted SQL. [ADR 0019](adr/0019-payment-settlement-and-reversals.md)
+
+
+## Phase 5.5 payment outcome recovery
+
+Payment owns the default-off recovery worker and durable work state. Submission start and verified reversal confirmation enqueue work in their own commits. The worker claims one due row per instance using PostgreSQL time and skip-locked ordering. It prefers a saved financial result or committed terminal evidence and probes only the pinned status endpoint when evidence is missing. Evidence writes take Payment then work. Apply takes Account, sorted Ledger balances, Payment, then work. The final lease check and deferred commit validation fence the atomic financial effect and work completion. Preserved uncertainty keeps the hold active. Exhaustion, pin mismatch, and evidence conflict surface in restricted diagnostics for reconciliation. [Recovery workflow](architecture-workflows.md#payment-outcome-recovery) · [ADR 0020](adr/0020-payment-outcome-recovery.md)

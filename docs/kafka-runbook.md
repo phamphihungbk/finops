@@ -91,3 +91,9 @@ Use the existing operator database environment variables with the appropriate No
 - `java -jar build/libs/finops.jar event-recovery inspect notification-offsets`
 
 Notifications offset inspection uses `FINOPS_NOTIFICATION_BROKERS`, `FINOPS_NOTIFICATION_TOPIC`, and `FINOPS_NOTIFICATION_GROUP`, plus the existing diagnostic Kafka credentials and SASL settings. `finops.kafka.notifications.*` metrics cover local blocked partitions and durable quarantine and replay totals. Routine output excludes raw records. Kafka retention is environment-managed. PostgreSQL retains notification rows, receipts, quarantine originals, and replay audits.
+
+## Kind developer broker
+
+The independent infrastructure release starts a persistent single KRaft broker and a broker-admin bootstrap Job. The Job creates or verifies the fixed topic and grants narrowly scoped ACLs. An existing partition-count mismatch stops deployment. App uninstall preserves the broker log, group offsets, database state, and namespace Secrets. Kafka uses SASL/PLAIN on the internal Kind client listener for this synthetic, local environment. The controller and replication listeners bind to broker loopback.
+
+`make k8s-up` enables publication, Transfer Completion, and Notifications explicitly in the Kind chart. Both consumer groups receive the same event from a smoke transfer under separate Kafka and PostgreSQL identities. [Infrastructure chart](../deploy/charts/finops-infra) · [Phase 7.1 operation](phases/7.1.md#operation)

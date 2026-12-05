@@ -36,7 +36,7 @@ management:
 spring:
   config:
     activate:
-      on-profile: "!local & !test"
+      on-profile: "!local & !test & !kind"
   security:
     oauth2:
       resourceserver:

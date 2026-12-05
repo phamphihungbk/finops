@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-postgres
+spec:
+  selector:
+    app: finops-postgres
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: finops-postgres
+spec:
+  serviceName: finops-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: finops-postgres
+  template:
+    metadata:
+      labels:
+        app: finops-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgresImage }}
+          args: ["postgres", "-c", "max_connections={{ .Values.postgresConnections }}"]
+          env:
+            - name: POSTGRES_DB
+              value: finops
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: finops-db-admin
+                  key: password
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, "127.0.0.1", -U, postgres, -d, finops]
+            periodSeconds: 2
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi

@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops
+spec:
+  type: ClusterIP
+  selector:
+    app: finops
+  ports:
+    - port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops
+  annotations:
+    finops.dev/migration-set: {{ .Values.migrationSet | quote }}
+spec:
+  replicas: {{ .Values.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: finops
+  template:
+    metadata:
+      labels:
+        app: finops
+      annotations:
+        finops.dev/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 75
+      containers:
+        - name: finops
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: finops-config
+          env:
+            - name: FINOPS_DB_USER
+              value: finops_runtime
+            {{- range $setting := list
+              (list "FINOPS_DB_PASSWORD" "finops-db-runtime" "password")
+              (list "FINOPS_LOCAL_AUTH_KEY" "finops-kind-auth" "key")
+              (list "FINOPS_PUBLISHER_PASSWORD" "finops-broker" "publisher")
+              (list "FINOPS_COMPLETION_PASSWORD" "finops-broker" "completion")
+              (list "FINOPS_NOTIFICATIONS_PASSWORD" "finops-broker" "notifications")
+              (list "FINOPS_COMPLETION_DB_PASSWORD" "finops-db-completion" "password")
+              (list "FINOPS_NOTIFICATIONS_DB_PASSWORD" "finops-db-notifications" "password") }}
+            - name: {{ index $setting 0 }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ index $setting 1 }}
+                  key: {{ index $setting 2 }}
+            {{- end }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 2
+            failureThreshold: 45
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 4
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/finops
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: finops-delivery
+            items:
+              - key: application-delivery.yml
+                path: application-delivery.yml

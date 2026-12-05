@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: finops-config
+data:
+  SPRING_PROFILES_ACTIVE: kind
+  SPRING_FLYWAY_ENABLED: "false"
+  FINOPS_DB_URL: jdbc:postgresql://finops-postgres:5432/finops
+  FINOPS_DB_POOL_SIZE: {{ .Values.databasePool | quote }}
+  FINOPS_TRANSFERS_ENABLED: "true"
+  FINOPS_KAFKA_ENABLED: "true"
+  FINOPS_NOTIFICATIONS_ENABLED: "true"
+  SPRING_CONFIG_ADDITIONAL_LOCATION: file:/etc/finops/application-delivery.yml
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: finops-delivery
+data:
+  application-delivery.yml: |
+    finops:
+      kafka:
+        bootstrap-servers: finops-kafka:9092
+        topic: {{ .Values.topic | quote }}
+        group-id: {{ .Values.completionGroup | quote }}
+        security-protocol: SASL_PLAINTEXT
+        sasl-mechanism: PLAIN
+        publisher:
+          username: publisher
+          password: ${FINOPS_PUBLISHER_PASSWORD}
+        consumer:
+          username: completion
+          password: ${FINOPS_COMPLETION_PASSWORD}
+        database:
+          url: ${FINOPS_DB_URL}
+          username: finops_completion
+          password: ${FINOPS_COMPLETION_DB_PASSWORD}
+      notifications:
+        bootstrap-servers: finops-kafka:9092
+        topic: {{ .Values.topic | quote }}
+        group-id: {{ .Values.notificationGroup | quote }}
+        security-protocol: SASL_PLAINTEXT
+        sasl-mechanism: PLAIN
+        consumer:
+          username: notifications
+          password: ${FINOPS_NOTIFICATIONS_PASSWORD}
+        database:
+          url: ${FINOPS_DB_URL}
+          username: finops_notifications
+          password: ${FINOPS_NOTIFICATIONS_DB_PASSWORD}

@@ -1,4 +1,4 @@
-"""Mint short-lived synthetic JWTs for the loopback-only local profile."""
+"""Mint a five-minute synthetic JWT for the local or Kind development profile."""
 
 import argparse
 import base64

@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: finops-kafka-bootstrap
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 120
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: bootstrap
+          image: {{ .Values.kafkaImage }}
+          command: [sh, -ec]
+          args:
+            - |
+              umask 077
+              cat >/tmp/kafka.properties <<PROPERTIES
+              security.protocol=SASL_PLAINTEXT
+              sasl.mechanism=PLAIN
+              sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="admin" password="$ADMIN_PASSWORD";
+              default.api.timeout.ms=8000
+              request.timeout.ms=5000
+              PROPERTIES
+              topic={{ .Values.topic | quote }}
+              partitions={{ .Values.partitions | quote }}
+              kafka() {
+                tool=$1
+                shift
+                "/opt/kafka/bin/kafka-$tool.sh" --bootstrap-server finops-kafka:9092 --command-config /tmp/kafka.properties "$@"
+              }
+              kafka topics --create --if-not-exists --topic "$topic" --partitions "$partitions" --replication-factor 1
+              observed=$(kafka topics --describe --topic "$topic" | sed -n 's/.*PartitionCount: *\([0-9][0-9]*\).*/\1/p')
+              if [ "$observed" != "$partitions" ]; then
+                echo "Partition count mismatch for $topic: expected $partitions, found $observed" >&2
+                exit 1
+              fi
+              kafka acls --add --allow-principal User:publisher --operation Write --topic "$topic"
+              kafka acls --add --allow-principal User:publisher --operation IdempotentWrite --cluster
+              kafka acls --add --allow-principal User:completion --operation Read --topic "$topic" --group {{ .Values.completionGroup | quote }}
+              kafka acls --add --allow-principal User:notifications --operation Read --topic "$topic" --group {{ .Values.notificationGroup | quote }}
+          env:
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: finops-broker
+                  key: admin

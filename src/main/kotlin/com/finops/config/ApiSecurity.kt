@@ -7,6 +7,7 @@ import java.net.URI
 import java.util.Base64
 import javax.crypto.spec.SecretKeySpec
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
@@ -31,6 +32,7 @@ import org.springframework.security.web.access.AccessDeniedHandler
 private const val HS256_MIN_KEY_BYTES = 32
 
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 internal class ApiSecurity(private val json: ObjectMapper, private val environment: Environment) {
   @Bean
   fun apiSecurityFilterChain(http: HttpSecurity): SecurityFilterChain {
@@ -83,7 +85,7 @@ internal class ApiSecurity(private val json: ObjectMapper, private val environme
 }
 
 @Configuration(proxyBeanMethods = false)
-@Profile("local | test")
+@Profile("local | test | kind")
 internal class SyntheticTokenConfiguration {
   @Bean
   fun syntheticJwtDecoder(@Value("\${finops.auth.local-key}") encodedKey: String): JwtDecoder {

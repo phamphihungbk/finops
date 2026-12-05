@@ -36,7 +36,9 @@ flowchart LR
     RiskAdmin -->|Separate guarded roles| DB
 ```
 
-The issuer link applies to environments configured for external JWT validation. Local and test profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. Kafka delivery and Notifications each default to off. Their consumers use separate Kafka identities and restricted PostgreSQL pools. Notifications uses guarded operations for all runtime writes. See [Spring configuration](../src/main/resources/application.yml), [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt), and the [Kafka runbook](kafka-runbook.md).
+The issuer link applies to environments configured for external JWT validation. Local, test, and Kind profiles use a synthetic token decoder. Customer transfer and admin reversal routes have independent activation flags. Both are enabled in the test profile and require explicit activation in other profiles. Kafka delivery and Notifications each default to off. Their consumers use separate Kafka identities and restricted PostgreSQL pools. Notifications uses guarded operations for all runtime writes. See [Spring configuration](../src/main/resources/application.yml), [security wiring](../src/main/kotlin/com/finops/config/ApiSecurity.kt), and the [Kafka runbook](kafka-runbook.md).
+
+Phase 7.1 adds an optional Kind topology for this application. [Local deployment](#phase-71-local-deployment)
 
 ## Module ownership and allowed directions
 
@@ -311,3 +313,25 @@ Transfer and Payment share one policy per currency and a gross daily budget per 
 ## Phase 6.3 notifications
 
 Notifications and Transfer Completion read the existing transfer topic in independent groups. Both use the shared Kotlin listener and strict completion codec. PostgreSQL commits each simulated notification with its durable receipt, and Kafka advances only after the effect or matching quarantine commits. Notifications uses no recipient or financial lookup. Its replay authority, raw quarantine, and offsets remain independent, and its activation can change while transfers and existing delivery continue. See [ADR 0023](adr/0023-notifications.md) and the [Kafka runbook](kafka-runbook.md#phase-63-notifications).
+
+## Phase 7.1 local deployment
+
+Compose runs PostgreSQL for a loopback-bound host process. The optional Kind environment runs the same modular monolith behind a ClusterIP Service. FinOps replicas share PostgreSQL and an authenticated Kafka topic. Transfer Completion and Notifications keep separate Kafka groups and PostgreSQL permission boundaries. The infrastructure release supplies PostgreSQL and Kafka and owns their provisioning. The app release supplies the ConfigMap, Deployment, Service, and optional HPA. Namespace credentials and applied database changes survive app uninstall.
+
+```mermaid
+flowchart LR
+  Dev["Developer on loopback"] --> Forward["kubectl port-forward"]
+  subgraph Kind["Named Kind cluster"]
+    Client["In-cluster client"] --> App["FinOps ClusterIP Service"]
+    App --> Pods["FinOps Deployment · two replicas by default"]
+    Config["ConfigMap and scoped Secrets"] --> Pods
+    HPA["Optional CPU HPA · two to three replicas"] --> Pods
+    Pods --> PG["PostgreSQL Service · one persistent instance"]
+    Pods --> Kafka["Authenticated Kafka Service · one persistent broker"]
+    Bootstrap["Kafka bootstrap Job"] --> Kafka
+    Migration["Migration and grants Job"] --> PG
+  end
+  Forward -->|One pod selected by the Service| Pods
+```
+
+Loopback port forwarding attaches to one pod selected by the Service. The rolling acceptance test sends in-cluster requests to the ClusterIP to exercise routing across replicas. PostgreSQL is part of readiness. Kafka is outside readiness and liveness, so a broker outage leaves authorized transfers available and events recoverable from the outbox. [kubectl port-forward](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_port-forward/) · [Deployment workflow](architecture-workflows.md#kind-deployment) · [Kind charts](../deploy/charts) · [Deployment ADR](adr/0024-local-kind-deployment.md)

@@ -358,3 +358,26 @@ flowchart TD
 ```
 
 Transfer takes Account and Ledger balance locks. Reservation takes Account, Ledger balance, then Payment before staging the hold. PostgreSQL uses the same customer/currency advisory lock across midnight and computes the UTC day only after acquiring it. A committed result retains its sampled date. A valid signed denial or an unusable decision rolls back the staged work. See the [V20 guard](../src/main/resources/db/migration/V20__risk_assessment.sql), [RiskAdmission](../src/main/kotlin/com/finops/risk/RiskAdmission.kt), and [RetryingTransaction](../src/main/kotlin/com/finops/shared/RetryingTransaction.kt).
+
+## Kind deployment
+
+The Makefile builds the executable JAR on the host. A unique migration Job runs Flyway against the release's bundled migrations and applies role grants before Helm updates the app. The infrastructure remains outside the app rollback.
+
+```mermaid
+flowchart TD
+  Start["Resolve named Kind target and image"] --> Gate{"Existing app and changed schema?"}
+  Gate -->|Yes| Record{"Matching compatibility record?"}
+  Record -->|No| Stop["Stop before migration"]
+  Record -->|Yes| Bootstrap
+  Gate -->|No| Bootstrap{"Broker bootstrap and DB capacity checks pass?"}
+  Bootstrap -->|No| Stop
+  Bootstrap -->|Yes| Migration{"Migration and grants Job completes?"}
+  Migration -->|No| Halt["Report failure and preserve the serving revision"]
+  Migration -->|Yes| Rollout{"New FinOps revision ready?"}
+  Rollout -->|Yes| Success["Report deploy success"]
+  Rollout -->|No| Restore{"Compatible preceding revision?"}
+  Restore -->|Yes| Rollback["Restore app revision and retain database and broker state"]
+  Restore -->|No| Diagnose["Report failed deployment for inspection"]
+```
+
+[Kind control script](../scripts/kind-dev.sh) · [Migration Job](../deploy/jobs/migrate.yaml) · [Phase 7.1 operation](phases/7.1.md#operation)

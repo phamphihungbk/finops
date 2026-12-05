@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-kafka
+spec:
+  selector:
+    app: finops-kafka
+  ports:
+    - port: 9092
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: finops-kafka
+spec:
+  serviceName: finops-kafka
+  replicas: 1
+  selector:
+    matchLabels:
+      app: finops-kafka
+  template:
+    metadata:
+      labels:
+        app: finops-kafka
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: {{ .Values.kafkaImage }}
+          command: [sh, -ec]
+          args:
+            - |
+              umask 077
+              cat > /tmp/server.properties <<PROPERTIES
+              process.roles=broker,controller
+              node.id=1
+              controller.quorum.voters=1@localhost:9093
+              controller.listener.names=CONTROLLER
+              listener.security.protocol.map=CLIENT:SASL_PLAINTEXT,CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+              inter.broker.listener.name=INTERNAL
+              listeners=CLIENT://0.0.0.0:9092,CONTROLLER://127.0.0.1:9093,INTERNAL://127.0.0.1:9094
+              advertised.listeners=CLIENT://finops-kafka:9092,INTERNAL://localhost:9094
+              sasl.enabled.mechanisms=PLAIN
+              listener.name.client.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required user_admin="$admin" user_publisher="$publisher" user_completion="$completion" user_notifications="$notifications";
+              authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+              super.users=User:admin;User:ANONYMOUS
+              allow.everyone.if.no.acl.found=false
+              auto.create.topics.enable=false
+              log.dirs=/var/lib/kafka/data
+              offsets.topic.replication.factor=1
+              transaction.state.log.replication.factor=1
+              transaction.state.log.min.isr=1
+              group.initial.rebalance.delay.ms=0
+              PROPERTIES
+              /opt/kafka/bin/kafka-storage.sh format --ignore-formatted -t "$cluster_id" -c /tmp/server.properties
+              exec /opt/kafka/bin/kafka-server-start.sh /tmp/server.properties
+          envFrom:
+            - secretRef:
+                name: finops-broker
+          env:
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xms256m -Xmx512m"
+          ports:
+            - containerPort: 9092
+          readinessProbe:
+            tcpSocket:
+              port: 9092
+            periodSeconds: 2
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi

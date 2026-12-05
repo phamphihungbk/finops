@@ -75,3 +75,31 @@ Use `./gradlew ktlintFormat` to apply Kotlin formatting. Generated Java is writt
 Delegate IDE builds and tests to Gradle so the generator and test image configuration run through the same task graph.
 
 See the [account walkthrough and exercises](docs/learning/phase-02-account.md), [foundation walkthrough and exercises](docs/learning/phase-01-foundation.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), and [verification record](docs/implementation-progress.md).
+
+## Developer entry points
+
+Install Java 21, Make, Docker with Compose, and OpenSSL. Run `make setup` then `make dev`. Setup creates an owner-only `.env.local` and preserves the signing key and settings on rerun. In a separate shell, run `source .env.local` before [minting a synthetic JWT](scripts/local-account-token.py). The local endpoint is `http://127.0.0.1:8080`. Use `make infra-down` to stop Compose PostgreSQL while keeping its volume.
+
+| Task | Command |
+| --- | --- |
+| Check local prerequisites | `make doctor` |
+| Manage Compose PostgreSQL | `make infra-up`, `make infra-status`, `make infra-down` |
+| Build, run tests, or run quality and tests | `make build`, `make test`, `make check` |
+| Start the optional Kind environment | `make k8s-up` |
+| Run individual Kind steps | `make cluster-up`, `make image-build`, `make image-load`, `make deploy` |
+| Inspect or access FinOps on Kind | `make status`, `make logs`, `make port-forward` |
+| Install the Kind resource metrics service | `make metrics-up` |
+| Run the disruptive Kind acceptance workflow | `make k8s-verify` |
+| Remove FinOps while keeping infrastructure and data | `make undeploy` |
+| Delete the named Kind cluster and its storage | `make cluster-down` |
+
+Kind also requires Kind, kubectl, Helm 3, Python 3.8 or later, curl, shasum, and room in Docker for the control plane, two JVMs, PostgreSQL and Kafka. Use `KIND_CLUSTER=finops` and `KIND_NAMESPACE=finops` (defaults), or pass the same alternative names to every command. Kind commands obtain a dedicated kubeconfig from the named cluster. The default image tag derives from the host-built JAR and its runtime Dockerfile. Use `make port-forward` to reach `http://127.0.0.1:8080` and set `KIND_HTTP_PORT` when needed. Mint tokens with the shared Kind key in a shell with access to that namespace.
+
+```sh
+export FINOPS_LOCAL_AUTH_KEY="$(kubectl --kubeconfig .finops-kind/finops/kubeconfig \
+  --context kind-finops --namespace finops get secret finops-kind-auth -o jsonpath='{.data.key}' | base64 -d)"
+python3 scripts/local-account-token.py customer 8d7cb701-301b-455a-bd74-de92c9f8c13a
+unset FINOPS_LOCAL_AUTH_KEY
+```
+
+Use a dedicated Kind environment for verification. The acceptance command interrupts PostgreSQL and Kafka, rolls and scales FinOps, then uninstalls and reinstalls the app. It creates persistent synthetic fixture data. The Kind PostgreSQL and Kafka services each have one instance. See migration compatibility, rollback instructions, and observed results in the [Phase 7.1 runbook](docs/phases/7.1.md#operation).

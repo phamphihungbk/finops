@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${JOB}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 100
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      initContainers:
+        - name: provision-logins
+          image: ${POSTGRES_IMAGE}
+          command: [psql, -X, -f, /release/provision.sql]
+          env:
+            - {name: PGHOST, value: finops-postgres}
+            - {name: PGDATABASE, value: finops}
+            - {name: PGUSER, value: postgres}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-admin, key: password}}
+            - name: MIGRATION_PASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-migration, key: password}}
+            - name: RUNTIME_PASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-runtime, key: password}}
+            - name: COMPLETION_PASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-completion, key: password}}
+            - name: NOTIFICATIONS_PASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-notifications, key: password}}
+          volumeMounts:
+            - {name: release, mountPath: /release, readOnly: true}
+        - name: migrate
+          image: ${IMAGE}
+          imagePullPolicy: Never
+          args: [kind-job, migrate]
+          env:
+            - {name: SPRING_PROFILES_ACTIVE, value: kind}
+            - {name: FINOPS_DB_URL, value: 'jdbc:postgresql://finops-postgres:5432/finops'}
+            - {name: FINOPS_DB_USER, value: finops_migration}
+            - name: FINOPS_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-migration, key: password}}
+      containers:
+        - name: grants
+          image: ${POSTGRES_IMAGE}
+          command: [sh, /release/grants.sh]
+          env:
+            - {name: PGHOST, value: finops-postgres}
+            - {name: PGDATABASE, value: finops}
+            - {name: PGUSER, value: finops_migration}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-migration, key: password}}
+          volumeMounts:
+            - {name: release, mountPath: /release, readOnly: true}
+      volumes:
+        - name: release
+          configMap: {name: '${JOB}'}

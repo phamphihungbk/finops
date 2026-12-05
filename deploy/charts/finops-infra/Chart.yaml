@@ -1,0 +1,4 @@
+apiVersion: v2
+name: finops-infra
+version: 0.1.0
+type: application

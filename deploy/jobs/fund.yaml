@@ -1,0 +1,25 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ${JOB}
+spec:
+  activeDeadlineSeconds: 100
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: fund
+          image: ${IMAGE}
+          imagePullPolicy: Never
+          args: [kind-job, fund, "${ACCOUNT}", "${REFERENCE}"]
+          env:
+            - {name: SPRING_PROFILES_ACTIVE, value: kind}
+            - {name: FINOPS_DB_URL, value: 'jdbc:postgresql://finops-postgres:5432/finops'}
+            - {name: FINOPS_DB_USER, value: finops_runtime}
+            - name: FINOPS_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: finops-db-runtime, key: password}}
+            - name: FINOPS_LOCAL_AUTH_KEY
+              valueFrom: {secretKeyRef: {name: finops-kind-auth, key: key}}

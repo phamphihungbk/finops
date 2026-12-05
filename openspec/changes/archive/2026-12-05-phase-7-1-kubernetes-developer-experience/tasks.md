@@ -33,9 +33,24 @@ Implementation starts after explicit human approval of the [design](design.md). 
 
 ## Workflow follow-up
 
-Obtain explicit human acceptance review before syncing the canonical spec or archiving the change.
+The user explicitly approved spec sync and archiving on 2026-12-05.
 
 
 ## Implementation review
 
-The approved design is implemented. All 35 acceptance scenarios have observed evidence. The final `make k8s-verify` exited 0 with real Kind, PostgreSQL, and authenticated Kafka. The CI clean build passed 393 tests with zero failures, errors, or skips. Helm lint, strict OpenSpec validation, 17 Mermaid renders, and local documentation link checks passed. Human acceptance review and learner evidence are pending. [Phase evidence](../../../docs/phases/7.1.md#acceptance-evidence)
+The approved design is implemented. All 35 acceptance scenarios have observed evidence. The final `make k8s-verify` exited 0 with real Kind, PostgreSQL, and authenticated Kafka. The CI clean build passed 393 tests with zero failures, errors, or skips. Helm lint, strict OpenSpec validation, 17 Mermaid renders, and local documentation link checks passed. Learner evidence remains pending. [Phase evidence](../../../../docs/phases/7.1.md#acceptance-evidence)
+
+
+## Archive review
+
+### Acceptance
+
+All 35 scenario IDs match their evidence rows. The pre-archive reruns passed the isolated Compose setup, startup and retention checks, the Kind acceptance command, and the migration compatibility and rollback fixtures. The Kind rerun served 105 ClusterIP requests with zero failures, scaled from two replicas to three and back, and preserved PostgreSQL effects, Kafka log ends and offsets, and credentials across app reinstall. The exact CI clean-build command ran 393 tests with zero failures, errors, or skips. Helm lint passed for both charts. [Scenario evidence](../../../../docs/phases/7.1.md#acceptance-evidence)
+
+### Architecture documentation
+
+The topology and deployment workflow were checked against the Helm charts, Kind launcher, application profile, migration and grants Job, Flyway history, and Kind test observations. The topology now shows loopback forwarding to a pod selected by the Service and the separate ClusterIP request path used for rolling verification. The workflow shows that broker bootstrap or capacity failure stops before migration. All 17 Mermaid diagrams rendered, and local paths and anchors passed before and after the move. The PostgreSQL and Kafka services each have one instance in this Kind environment. The four-pod connection budget covers the approved rollout profile, with prolonged termination overlap documented separately. [Topology](../../../../docs/architecture.md#phase-71-local-deployment) · [Deployment workflow](../../../../docs/architecture-workflows.md#kind-deployment) · [Charts](../../../../deploy/charts) · [Kind launcher](../../../../scripts/kind-dev.sh) · [Kind profile](../../../../src/main/resources/application-kind.yml) · [Migration Job](../../../../deploy/jobs/migrate.yaml) · [Deployment ADR](../../../../docs/adr/0024-local-kind-deployment.md)
+
+### Specification
+
+The canonical spec preserves the delta's purpose, nine requirements, and all 35 scenarios. [Local deployment spec](../../../specs/local-deployment/spec.md)

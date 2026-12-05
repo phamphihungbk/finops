@@ -2,7 +2,7 @@
 
 ## Current phase
 
-Phase 7.1 Kubernetes Deployment and Developer Experience is implementation-complete. Human acceptance review and learner evidence are pending.
+Phase 7.1 Kubernetes Deployment and Developer Experience was archived on 2026-12-05 after human acceptance. Learner evidence is pending.
 
 | Phase | Implementation | Learning |
 | --- | --- | --- |
@@ -28,8 +28,8 @@ Phase 7.1 Kubernetes Deployment and Developer Experience is implementation-compl
 | [6.1 — Reconciliation](phases/6.1.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-1-reconciliation/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.1-reconciliation.md) available. Learner evidence pending. |
 | [6.2 — Risk assessment](phases/6.2.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-2-risk-assessment/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.2-risk-assessment.md) available. Learner evidence pending. |
 | [6.3 — Notifications](phases/6.3.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-04-phase-6-3-notifications/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-06.3-notifications.md) available. Learner evidence pending. |
-| [7 — Production readiness](phases/7.md) | [Roadmap restructure archived](../openspec/changes/archive/2026-12-05-phase-7-roadmap-restructure/tasks.md#archive-review). Sub-phases pending. | Pending |
-| [7.1 — Kubernetes Deployment and Developer Experience](phases/7.1.md) | All 35 scenarios verified. Human review pending. See [acceptance evidence](phases/7.1.md#acceptance-evidence). | [Walkthrough, exercises, and knowledge check](learning/phase-07.1-kubernetes-developer-experience.md) available. Learner evidence pending. |
+| [7 — Production readiness](phases/7.md) | [Roadmap restructure archived](../openspec/changes/archive/2026-12-05-phase-7-roadmap-restructure/tasks.md#archive-review). Phase 7.1 archived. | Pending |
+| [7.1 — Kubernetes Deployment and Developer Experience](phases/7.1.md) | Complete and archived. See the [archive review](../openspec/changes/archive/2026-12-05-phase-7-1-kubernetes-developer-experience/tasks.md#archive-review). | [Walkthrough, exercises, and knowledge check](learning/phase-07.1-kubernetes-developer-experience.md) available. Learner evidence pending. |
 | [7.2 — Observability](phases/7.2.md) | Pending | Pending |
 | [7.3 — Security Hardening](phases/7.3.md) | Pending | Pending |
 | [7.4 — Performance Engineering](phases/7.4.md) | Pending | Pending |
@@ -41,7 +41,7 @@ Project-scoped Codex skills were generated with OpenSpec 2.2.0. `openspec doctor
 
 ## Phase 7.1 verification
 
-All 35 scenarios were verified with real Kind, PostgreSQL, and authenticated Kafka where applicable. `make k8s-verify` exited 0. The final rollout served 106 ClusterIP requests with zero failures, and the CPU HPA scaled from two to three replicas and back. The existing CI command passed all 393 tests. Both charts passed Helm lint, OpenSpec strict validation passed, and all 17 Mermaid diagrams rendered. [Acceptance evidence](phases/7.1.md#acceptance-evidence) · [Deployment ADR](adr/0024-local-kind-deployment.md)
+All 35 scenarios were verified with real Kind, PostgreSQL, and authenticated Kafka where applicable. `make k8s-verify` exited 0. The final rollout served 106 ClusterIP requests with zero failures, and the CPU HPA scaled from two to three replicas and back. The existing CI command passed all 393 tests. Both charts passed Helm lint, OpenSpec strict validation passed, and all 17 Mermaid diagrams rendered. The pre-archive rerun also passed the Kind workflow and all 393 Gradle tests. It served 105 rollout requests with zero failures. [Acceptance evidence](phases/7.1.md#acceptance-evidence) · [Canonical spec](../openspec/specs/local-deployment/spec.md) · [Deployment ADR](adr/0024-local-kind-deployment.md)
 
 ## Phase 6.3 verification
 
